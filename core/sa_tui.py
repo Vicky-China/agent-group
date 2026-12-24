@@ -27,7 +27,7 @@ menu=[('ai','接入与管理 AI',''),
  ('exit','退出终端','Ctrl+D')]
 titles=dict((k,v) for k,v,_ in menu)
 def palette(light):
- c=('#00685f','#24334d','#586980','#8c4a00','#d5edea','#ecf2f6','#9a3341','#96aaa9') if light else ('#52dfc2','#e1e8f5','#97a9be','#ffc481','#163f43','#1c293c','#ff9596','#485e75')
+ c=('#3F6CC4','#343945','#626978','#8A6A00','#D5DEF2','#DCE4FB','#C65D6B','#A6ADBA') if light else ('#52dfc2','#e1e8f5','#97a9be','#ffc481','#163f43','#1c293c','#ff9596','#485e75')
  a,t,m,y,bg,bar,red,d=c
  return Style.from_dict(dict(base=t,accent=a+' bold',soft=m,line=d,hot=y+' bold',warn=red,banner='bg:'+bar+' '+t,tag='bg:'+a+' '+('#ffffff' if light else '#102c32')+' bold',select='bg:'+bg+' '+a+' bold',muted='bg:'+bar+' '+m,code='bg:'+bar+' '+a,entry=t,placeholder=m,**{'text-area':t,'text-area.prompt':a,'text-area.placeholder':m,'selected-text':'bg:'+bg+' '+t}))
 def width(s):return get_cwidth(s)
