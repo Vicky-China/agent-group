@@ -22,7 +22,7 @@ menu=[('ai','接入与管理 AI',''),
  ('resume','恢复会话','Ctrl+R'),('context','共享上下文',''),('new','新建会话',''),('trace','切换调用提示','Ctrl+O 展开/折叠'),
  ('group','AI 群聊','F7'),('main','SuperAgent 主会话','F7'),('members','群成员与点名',''),
  ('tickets','工单中心','F2'),('inbox','群组收件箱','F3'),('quota','额度与用量','F4'),('status','服务与通道','F5'),
- ('history','本机终端对话','F6'),('handoff','查看任务断点',''),('duty','副群主代管状态',''),('reply','上次回复或指定请求',''),('img','渲染图片/PDF',''),('show','输入工单编号',''),
+ ('history','本机终端对话','F6'),('handoff','查看任务断点',''),('duty','副群主代管状态',''),('reply','上次回复或指定请求',''),('img','渲染图片/PDF',''),('show','输入工单编号',''),('remember','写入共享记忆',''),('memory','查看共享记忆',''),
  ('help','快捷键与指令','F1'),('clear','清空当前屏幕','Ctrl+L'),('theme','切换深浅配色',''),('reconnect','重连本机服务',''),
  ('exit','退出终端','Ctrl+D')]
 titles=dict((k,v) for k,v,_ in menu)
@@ -623,6 +623,17 @@ class UI:
    return
   if k=='trace':
    self.show_trace=not self.show_trace;self.toast('调用提示已开启' if self.show_trace else '调用提示已隐藏');return
+  if k=='remember':
+   if not arg.strip():self.toast('用法：/remember <简短事实>');return
+   try:self.room.add_memory('user',arg);self.toast('已写入共享记忆 · 所有对话可见')
+   except ValueError as e:self.toast(self.clean(str(e)))
+   return
+  if k=='memory':
+   try:
+    b=self.room.memory_block(20,2000)
+    self.toast('共享记忆 · '+(b.replace('\n',' ｜ ')[:110] if b else '（空）'))
+   except Exception as e:self.toast(self.clean(str(e)))
+   return
   if k=='new' or k=='resume' and arg:
    try:self.activate(self.room.new_topic(arg) if k=='new' else self.room.select_topic(arg))
    except ValueError as e:self.toast(self.clean(e))
