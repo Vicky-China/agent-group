@@ -348,7 +348,8 @@ def respond(g,r):
   a.trace=lambda msg:activity(r,msg)
   rid=cli['submit'](a,text,True)
   answers=[]
-  cli['wait'](a,rid,180,lambda state,body:answers.append((state,body)))
+  limit=int(os.environ.get('AGENT_GROUP_WAIT','900'))
+  cli['wait'](a,rid,limit,lambda state,body:answers.append((state,body)))
   if answers[-1][0]!='completed':raise ValueError('主会话本轮未完成，使用 /status 核对。')
   return answers[-1][1] or '本轮已结束，未返回文本。'
  raise ValueError('未知路由')
