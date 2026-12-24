@@ -222,7 +222,7 @@ class UI:
   if not wide:rows+=[[],[('soft',clip('  F2 工单   F3 收件箱   F4 额度',w-1))]]
   if self.warn:rows+=[[],[('hot',clip('  '+self.warn,w-1))]]
   if self.group:
-   rows=[[],[('accent','  ◆  AI 群聊'),('soft',clip('    SuperAgent 转发  /  本机共享',w-16))],[],
+   rows+=[[],[('accent','  ◆  AI 群聊'),('soft',clip('    SuperAgent 转发  /  本机共享',w-16))],[],
     [('hot','  @codex        '),('base',clip('共享群上下文',w-17))],
     [('accent','  @SuperAgent   '),('base',clip('默认回复',w-17))],
     [('base','  @Qoder        '),('soft',clip('Qwen3.8-Flash',w-17))],
