@@ -111,6 +111,36 @@ def shutil_which(name):
     return which(name)
 
 
+class OpenAIChat:
+    def __init__(self, name, conf):
+        self.NAME = self.LABEL = name
+        self.conf = conf
+        self.MODELS = [conf["model"]]
+        self.CAPS = {"cloud": True, "session": False}
+
+    def available(self):
+        return not self.conf["key"] or bool(os.getenv(self.conf["key"]))
+
+    def chat(self, req):
+        import json, urllib.request
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *args):
+                return None
+        headers = {"Content-Type": "application/json"}
+        if self.conf["key"]:
+            headers["Authorization"] = "Bearer " + os.environ[self.conf["key"]]
+        url = self.conf["url"]
+        if not url.endswith("/chat/completions"):
+            url += "/chat/completions"
+        body = dict(model=self.conf["model"], stream=False,
+                    messages=[{"role":"user","content":req["prompt"]}])
+        rq = urllib.request.Request(url, json.dumps(body).encode(), headers)
+        with urllib.request.build_opener(NoRedirect).open(rq, timeout=req.get("timeout", 90)) as response:
+            return {"text": json.load(response)["choices"][0]["message"]["content"]}
+
+
+
+
 def discover():
     """Return {name: provider-object/module} of all available providers."""
     providers = {}
@@ -135,6 +165,13 @@ def discover():
             data = {}
         for name, conf in (data.get("provider") or {}).items():
             providers[name] = CliTemplateProvider(name, conf)
+    managed = pathlib.Path(os.environ.get("AGENT_GROUP_DATA", ROOT / "core")).expanduser() / "ai.json"
+    if managed.exists():
+        import json
+        for name, conf in json.loads(managed.read_text()).items():
+            if name not in providers:
+                cls = OpenAIChat if conf["kind"] == "API" else CliTemplateProvider
+                providers[name] = cls(name, conf)
     return providers
 
 

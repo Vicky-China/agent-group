@@ -1,183 +1,93 @@
 # agent-group
 
-A lightweight local **AI group** framework: multiple AIs (cloud models, local models, CLI tools, external processes) join a shared group chat as **members** and collaborate, with a **group owner** (leader) that dispatches, assigns and accepts work.
+[简体中文](README.md)
 
-> Fully local, pure Python standard library + SQLite; no mandatory third-party dependency (image rendering optionally uses Pillow / pdftoppm).
+Connect local CLI tools, model APIs and external processes in a shared chat. SuperAgent routes messages and SQLite stores them by topic. Use `@member` to choose a recipient and `/leader` to select the group owner. **Unaddressed messages always go to SuperAgent**. Use `@群主` to address the current owner.
 
-[简体中文](README.md) | **English**
+## Quick check
 
-## Features
-
-- **Group chat (room)**: topic-scoped messages, `@member` routing, unaddressed messages go to SuperAgent; @群主 selects the current leader; stored in SQLite (`room.sqlite`).
-- **AI provider plugins**: one uniform `chat(req) -> dict` interface; auto-discovered from `plugins/providers/*.py`, or a `providers.toml` command-template for any AI CLI.
-- **External AI access (stdio gateway)**: `gateway/stdio.py` bridges any external AI process into the room with JSON lines (`message` / `reply` / `say`).
-- **aigroup dispatch**: `request → dispatch → invoke` state machine with roles/permissions (leader, deputy, member) and budget checks.
-- **Terminal TUI (`core/sa_tui.py`)**: group/direct views, multi-topic resume, inline Markdown, tool-call trace (multi-line + collapsed + `Ctrl+O` to expand), mouse wheel scrolling, drag-select + right-click copy (OSC 52), `/img <path>` rendering images / PDF first page via Sixel.
-- **Pluggable leadership**: switch the leader via `leader.json`; `lead.clients()` decides who permissions belong to.
-- **Optional deployment features**: `duty.py` (quota handover), `handoff.py` (task checkpoints), `monitor.py` (timers).
-
-## Architecture
-
-```
-               ┌──────────────── user / TUI (sa_tui) ────────────────┐
-               │  @member / default → SuperAgent               /img image │
-               └───────────────┬────────────────────────────────────┘
-                               │ room.sqlite (msgs / topics / sessions / members)
-        ┌──────────────────────┼────────────────────────┐
-        │                      │                        │
-   core/room.py           core/group.py            gateway/stdio.py
-   mention parsing &      aigroup dispatch         external AI processes
-   routing                request→dispatch→invoke   (JSON lines over stdio)
-        │                      │                        │
-        ▼                      │                        ▼
-  plugins/providers ──── AI executors (provider: ollama / CLI template / custom)
-  (@name:model optional)
-```
-
-## Repository layout
-
-```
-core/                  framework core (importable)
-  room.py              room storage, topics, mention parsing, routing, provider dispatch
-  group.py             aigroup: request→dispatch→invoke state machine, budgets
-  lead.py              leader / roles / permissions
-  duty.py              quota handover
-  handoff.py           task checkpoint (HANDOFF.md)
-  sa_tui.py            terminal TUI (prompt_toolkit)
-  sixel_show.py        standalone Sixel viewer
-plugins/providers/    provider plugin interface + examples
-  __init__.py         discover() / call(), CliTemplateProvider
-  ollama.py           local Ollama example
-gateway/stdio.py      stdio JSON-lines gateway for external AIs
-docs/                 PLUGIN_API.md · GATEWAY_STDIO.md
-examples/providers.toml   demo CLI-template providers (echo / echo2)
-demo/                 quickstart.py (provider pipeline) · gateway_demo.py (external AI joins)
-providers.toml.example    TOML provider example
-```
-
-## Quick start
-
-Requirements: Python 3.11+ (`tomllib`) and SQLite; optional: `Pillow`, `pdftoppm` (Sixel images/PDF).
+Use Python 3.11+ on Linux or Ubuntu under WSL. Both demos use the standard library and temporary directories. No keys, models or running services are required.
 
 ```sh
-git clone <repo> agent-group && cd agent-group
-cp providers.toml.example providers.toml    # fill in your AI CLI
-python3 -c "from plugins.providers import discover; print(list(discover()))"
-```
-
-### Demo 1: provider pipeline (no real AI needed)
-
-```sh
+git clone https://github.com/Vicky-China/agent-group.git
+cd agent-group
 python3 demo/quickstart.py
-```
-
-Runs the full pipeline in a temporary data dir: registers two CLI-template providers (`echo`, `echo2`) → user posts `@echo hello ...` → routed → provider called → reply written back to the room. Output:
-
-```
-providers: ['echo', 'echo2', 'ollama']
-targets:   ['codex', 'SuperAgent', 'Qoder', 'Ollama', 'echo', 'echo2']
-parse -> echo | hello from the agent-group demo
-routed to: echo
-reply: ECHO: ...
-  #1 user -> echo: hello from the agent-group demo [done]
-  #2 echo -> user: ECHO: ... [done]
-```
-
-### Demo 2: external AI joins (stdio gateway)
-
-```sh
 python3 demo/gateway_demo.py
 ```
 
-Starts `gateway/stdio.py` (which registers `extbot` as a room member), posts `@extbot hello external ai`, the gateway emits a JSON line → the external AI answers `{"type":"reply", ...}` → reply is stored:
+The first demo loads `echo` and `echo2` from the [example configuration](examples/providers.toml) and prints `reply: ECHO:`. The second registers `extbot` and exchanges JSON lines over stdio. Look for `OK: external AI joined the room via stdio gateway`.
 
-```
-posted  : hello external ai
-gateway : {"type":"message","id":1,"topic":"main","from":"user","text":"hello external ai"}
-  #1 user -> extbot: hello external ai [done]
-  #2 extbot -> user: hi from extbot [done]
-OK: external AI joined the room via stdio gateway
-```
+## Start a local room
 
-## Connect an AI
-
-Three ways, pick any:
-
-1. **TOML template** (easiest) — add to `providers.toml`:
-
-   ```toml
-   [provider.myai]
-   label   = "My AI"
-   command = ["myai", "--model", "{model}", "-p"]   # placeholders: {prompt} {model} {session} {system}
-   models  = ["myai-small", "myai-large"]
-   caps    = { cloud = true, tools = false, session = false }
-   ```
-
-   Then `@myai question` or `@myai:myai-large question` mentions it.
-
-2. **Python provider plugin** — drop `plugins/providers/myai.py`:
-
-   ```python
-   NAME = "myai"; LABEL = "My AI"
-   MODELS = ["myai-small"]
-   CAPS = {"cloud": True, "session": False}
-
-   def chat(req):            # req: prompt/system/model/session/timeout/cwd/meta
-       return {"text": "..."}
-   ```
-
-   See [docs/PLUGIN_API.md](docs/PLUGIN_API.md).
-
-3. **External process (stdio gateway)** — `python3 gateway/stdio.py mybot main`, then feed your AI JSON lines:
-
-   ```json
-   {"type":"message","id":1,"topic":"main","from":"user","text":"hello"}
-   ```
-   ```json
-   {"type":"reply","id":1,"text":"hi"}
-   {"type":"say","text":"hello everyone"}
-   ```
-
-   See [docs/GATEWAY_STDIO.md](docs/GATEWAY_STDIO.md).
-
-> Routing priority: `@name[:model]` checks providers first, falling back to legacy built-in adapters (codex / qoder / superagent); pre-registered members live in the `members` table.
-
-## Terminal TUI (`core/sa_tui.py`)
-
-| Action | Description |
-|---|---|
-| Type text | Post a message to the group; `@member` mentions someone |
-| `/resume` (Ctrl+R) | Restore a previous session |
-| `/new` | New session; `/context` shared context; `/trace` toggle trace |
-| Ctrl+O | Expand / collapse the tool-call trace |
-| Wheel / ↑↓ | Scroll the chat view (when the input box is empty) |
-| Drag select → right click | Copy selected text to the clipboard (OSC 52) |
-| `/img <path>` | Show an image or the first page of a PDF via Sixel (Enter to return) |
-| Ctrl+P / Ctrl+N | Previous / next input history |
-| F1..F7 | Help / tickets / inbox / quota / status / history / group-direct switch |
-
-`/img` works in any Sixel-capable terminal (e.g. Windows Terminal); on plain terminals you can also run `core/sixel_show.py <image>` standalone.
-
-## Data & environment variables
-
-| Variable | Purpose |
-|---|---|
-| `AGENT_GROUP_DATA` | Data directory (`room.sqlite`, …); defaults to `core/` |
-| `AGENT_GROUP_PROVIDERS` | Path to `providers.toml` (defaults to repo root) |
-| `AGENT_GROUP_WIN_HOME` | Windows-side home (cross-OS paths) |
-| `AGENT_GROUP_BACKUP_REPO` / `..._BRANCH` | handoff backup repo (empty = disabled) |
-
-## Development / tests
+Run the commands from the repository root. Use the same data directory in both terminals. Keep the relay running in terminal one. Skip this step if a host already manages that directory.
 
 ```sh
-python3 demo/quickstart.py      # provider pipeline
-python3 demo/gateway_demo.py    # external AI stdio gateway
-python3 -m unittest discover -s tests -v
-python3 -m py_compile core/room.py plugins/providers/__init__.py gateway/stdio.py
+export AGENT_GROUP_DATA="$HOME/.local/share/agent-group"
+python3 core/superagent.py host
 ```
 
-Current status: framework core + provider plugin interface + stdio gateway + demos are working; `core/` still keeps a few deployment-specific adapters (codex / qoder / superagent) to be folded into the provider interface later.
+In terminal two, register the local `cat` command. It echoes its input, including the shared context.
+
+```sh
+export AGENT_GROUP_DATA="$HOME/.local/share/agent-group"
+python3 core/superagent.py ai add demo-cat /usr/bin/cat
+python3 core/superagent.py ai test demo-cat
+python3 core/superagent.py group "@demo-cat hello"
+python3 core/superagent.py messages
+python3 core/superagent.py ai remove demo-cat
+```
+
+**Runtime requirements.** `host` supplies local queuing and member routing. Default SuperAgent replies, the main session and ticket management require a separately configured DSH SuperAgent user service, `superagent-web.service`, on local port 3091. The client uses the current service login URL. This repository does not install that service. Without DSH, explicitly address a configured member. Codex and Qoder require their signed-in CLIs. Ollama requires a running local server.
+
+## Add an AI
+
+If you have installed the launcher, substitute `superagent` for `python3 core/superagent.py`. Type `/ai` in the TUI to see members and commands. This example uses Ollama’s OpenAI-compatible API with `qwen3:8b` already installed.
+
+```sh
+python3 core/superagent.py ai list
+python3 core/superagent.py ai api local http://127.0.0.1:11434/v1 qwen3:8b
+python3 core/superagent.py ai test local
+python3 core/superagent.py group "@local hello"
+python3 core/superagent.py ai remove local
+```
+
+- `/ai add NAME EXECUTABLE [ARGS…]` registers a trusted local CLI. By default prompts go to stdin and replies come from stdout.
+- `/ai api NAME URL MODEL [KEY_ENV_NAME]` uses Chat Completions. Remote endpoints require HTTPS. Supply the variable name, e.g. `MY_AI_KEY`. Both the test process and the running host must have access to it. Keep secrets out of commands, chat and the repository.
+- `/ai test NAME` sends a short request that may incur charges. `/ai remove NAME` removes only members added this way and keeps their history.
+- See [Python and TOML providers](docs/PLUGIN_API.md) and the [stdio gateway](docs/GATEWAY_STDIO.md). Select a model with `@member:model`, e.g. `@ollama:qwen3:8b`. Launch the gateway with `python3 core/superagent.py gateway extbot main` and connect the external process through pipes.
+
+## Terminal and sessions
+
+The full-screen UI requires `prompt_toolkit`. Install it in a virtual environment in terminal two. Optional image rendering requires Pillow and a Sixel terminal. PDF previews also require pdftoppm.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install prompt_toolkit
+.venv/bin/python core/superagent.py
+```
+
+| Command | Action |
+|---|---|
+| `/new TITLE`, `/resume`, Ctrl+R | Create or resume a topic |
+| `/context` | Preview shared messages for this topic |
+| `/leader`, `/leader @codex`, `/leader reset` | Inspect, select or reset the global owner |
+| `/inbox`, `/handoff`, `/duty` | Group requests, checkpoints and acting lead status |
+| `/trace`, Ctrl+O | Toggle model and tool activity |
+| `/img PATH`, F7 | Display an image or switch between room and main session |
+
+Mentions select the responder. Prompts for built-ins and providers can include recent public messages in the same topic. These may leave the machine when you address a cloud member. The stdio gateway receives targeted messages according to its protocol. Keep sensitive data out of group chat.
+
+## Configuration and tests
+
+- `AGENT_GROUP_DATA` selects the data directory (default `core/`) for SQLite, owner settings and CLI-managed `ai.json`. Prefer a location outside the repository.
+- `AGENT_GROUP_PROVIDERS` selects the TOML provider file, defaulting to `providers.toml` at the repository root. See the [configuration template](providers.toml.example).
+- `AGENT_GROUP_WIN_HOME` sets the Windows home directory for cross-system metrics. Monitoring, automatic backups and scheduled failover require separate deployment. Cloning does not activate them.
+
+```sh
+python3 -m unittest discover -s tests -v
+python3 -m compileall -q core gateway plugins demo
+```
 
 ## License
 
-[MIT](LICENSE) with an addendum: **no support for, and no integration of, Anthropic's Claude / Claude Code**.
+[LICENSE](LICENSE) contains the MIT terms and a No-Claude addendum.

@@ -17,7 +17,7 @@ from prompt_toolkit.document import Document
 from prompt_toolkit.application import run_in_terminal
 
 
-menu=[
+menu=[('ai','接入与管理 AI',''),
  ('leader','指定全局群主',''),
  ('resume','恢复会话','Ctrl+R'),('context','共享上下文',''),('new','新建会话',''),('trace','切换调用提示','Ctrl+O 展开/折叠'),
  ('group','AI 群聊','F7'),('main','SuperAgent 主会话','F7'),('members','群成员与点名',''),
@@ -95,7 +95,7 @@ def sixel_encode(im,colors=64):
  return ''.join(out)
 class UI:
  def __init__(self,client):
-  sys.path.insert(0,str(client.base))
+  sys.path.insert(0,str(client.code))
   import room
   self.lead=room.lead;self.leader=self.lead.current()
   self.room=room;self.group=True;self.acting=False;self.feed=[];self.room_on=False;self.room_at=0;self.room_busy=False;self.floor=int((client.base/'room-start').read_text()) if (client.base/'room-start').is_file() else 0
@@ -392,6 +392,9 @@ class UI:
   return rows[self.offset:self.offset+n]
 
  def fetch(self,key,arg):
+  if key=='ai':
+   import shlex,ai_manage
+   return ai_manage.run(shlex.split(arg))
   c=self.c;a=self.api
   if key=='leader':return self.lead.choices()
   if key=='context':
@@ -501,7 +504,7 @@ class UI:
   while not self.out.empty():
    name,value=self.out.get()
    err=isinstance(value,Exception)
-   if err:info=self.clean(value) if isinstance(value,self.c.Problem) else '连接或数据异常 · '+type(value).__name__+' · /reconnect 重连'
+   if err:info=self.clean(value) if isinstance(value,(self.c.Problem,ValueError)) else '连接或数据异常 · '+type(value).__name__+' · /reconnect 重连'
    if name=='feed':
     self.room_busy=False
     if err:self.room_on=False;continue
@@ -614,7 +617,7 @@ class UI:
      t='/'+opts[self.pick][0];b.document=Document(t,len(t));return
    elif opts:k=opts[self.pick][0]
    if k not in titles:self.toast('未知命令 · /help');return
-   b.reset(append_to_history=True);self.open(k,arg.strip());return
+   b.reset(append_to_history=k!='ai');self.open(k,arg.strip());return
   if self.group or s.startswith(('@','＠')):
    try:
     target,text=self.room.parse(s[1:] if s.startswith('//') else s)
@@ -753,10 +756,9 @@ class UI:
   for key,cmd in zip(['f1','f2','f3','f4','f5','f6'],['help','tickets','inbox','quota','status','history']):
    bind(key)(lambda e,k=cmd:self.open(k))
  def run(self):
-  sys.path.insert(0,str(self.c.base))
+  sys.path.insert(0,str(self.c.code))
   try:
    self.last_poll=-100;self.app.run(pre_run=lambda:self.open('resume') if self.initial_pick else None)
   finally:
    try:self.room.prune_empty()
    except Exception:pass
-

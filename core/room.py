@@ -329,7 +329,7 @@ def respond(g,r):
  if k=='qoder':return qoder_chat(g,r)
  if k.startswith('qoder:'):return qoder_chat(g,r,k.split(':',1)[1])
  if k=='superagent':
-  cli=runpy.run_path(str(home/'.local/bin/superagent'))
+  cli=runpy.run_path(str(Path(__file__).with_name('superagent.py')))
   a=cli['Agent']()
   if r['topic']!='main':
    sid=native(r)
@@ -416,4 +416,3 @@ def host(g):
       workers[lane]=threading.Thread(target=pump,args=(g,lane),daemon=True);workers[lane].start()
    except sqlite3.Error:pass
    time.sleep(.8)
-
