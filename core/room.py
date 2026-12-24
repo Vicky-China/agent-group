@@ -141,10 +141,11 @@ def sessions():
  floor=int((root/'room-start').read_text()) if (root/'room-start').exists() else 0
  with connect() as c:
   return [dict(x) for x in c.execute("""select t.id,t.title,max(t.used,coalesce(max(m.ts),0)) as recent,count(m.id) as n
-    from topics t left join msgs m on t.id=m.topic and m.id>? group by t.id order by recent desc""",(floor,))]
-def prune_empty():
+    from topics t left join msgs m on t.id=m.topic and m.id>? group by t.id
+    having t.id='main' or count(m.id)>0 order by recent desc""",(floor,))]
+def prune_empty(older_than=0):
  with connect() as c:
-  ids=[r[0] for r in c.execute("select t.id from topics t where t.id!='main' and not exists(select 1 from msgs m where m.topic=t.id)")]
+  ids=[r[0] for r in c.execute("select t.id from topics t where t.id!='main' and not exists(select 1 from msgs m where m.topic=t.id) and coalesce(t.used,t.created,0)<=?",(time.time()-older_than,))]
   for i in ids:
    c.execute('delete from topics where id=?',(i,))
    c.execute('delete from sessions where topic=?',(i,))
@@ -436,12 +437,13 @@ def host(g):
   fcntl.flock(lock,fcntl.LOCK_EX)
   with connect() as c:
    c.execute("update msgs set state='interrupted' where state='running'")
-  workers={};last=0
+  workers={};last=0;last_clean=0
   while True:
    try:
     with connect() as c:
      c.execute('insert or replace into heartbeat values(1,?)',(time.time(),))
      if time.time()-last>3:sync_tasks(g,c);last=time.time()
+     if time.time()-last_clean>30:prune_empty(120);last_clean=time.time()
      c.execute("update msgs set state='expired' where state='pending' and ts<? and target in (select name from members)",(time.time()-300,))
      ready=ready_lanes(c)
     for (lane,) in ready:
