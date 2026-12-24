@@ -4,7 +4,7 @@ from pathlib import Path
 from contextlib import contextmanager
 from datetime import datetime
 os.umask(0o077)
-root=Path(__file__).resolve().parent
+root=Path(os.environ.get('AGENT_GROUP_DATA', str(Path(__file__).resolve().parent)))
 home=Path.home()
 sys.path.insert(0,str(root))
 import handoff,lead
@@ -26,6 +26,34 @@ for _m in QMODELS:
  alias['qoder:'+_m.lower()]='qoder:'+_m;names['qoder:'+_m]='Qoder · '+_m
 for _m in _codex_models():
  alias['codex:'+_m.lower()]='codex:'+_m;names['codex:'+_m]='codex · '+_m
+_prov_cache={'at':0.0,'obj':None}
+def providers():
+ import importlib.util
+ if time.time()-_prov_cache['at']<5 and _prov_cache['obj'] is not None:return _prov_cache['obj']
+ try:
+  f=Path(__file__).resolve().parent.parent/'plugins'/'providers'/'__init__.py'
+  spec=importlib.util.spec_from_file_location('ag_providers',f)
+  m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+ except Exception:m=None
+ _prov_cache['at']=time.time();_prov_cache['obj']=m
+ return m
+def provider_names():
+ pr=providers()
+ return sorted(pr.discover()) if pr else []
+def register_providers():
+ for n in provider_names():
+  if n not in (t[2] for t in targets):targets.append((n,n,n))
+  alias.setdefault(n.lower(),n)
+  names.setdefault(n,n)
+def provider_chat(r,k):
+ pr=providers()
+ base,_,mdl=k.partition(':')
+ if pr is None or base not in pr.discover():return None
+ out=pr.call(base,{'prompt':r['body'],'system':None,'model':mdl or None,'session':native(r),'timeout':120,'cwd':str(folder(r['topic'])),'meta':{'topic':r['topic'],'sender':r.get('author','')}})
+ if isinstance(out,dict):
+  if out.get('session'):native(r,out['session'])
+  return str(out.get('text',''))
+ return str(out or '')
 def parse(text):
  text=text.strip()
  target='superagent'
@@ -57,6 +85,7 @@ def connect():
    yield c
  finally:c.close()
 def initialize():
+ register_providers()
  with connect() as c:
   c.execute('begin immediate')
   for name,typ in [('topic',"text not null default 'main'"),('trace',"text default ''"),('started','real'),('elapsed','real')]:
@@ -242,6 +271,9 @@ def respond(g,r):
  r=shared_request(r)
  r['body']='[群组角色：当前群主 @'+lead.labels[lead.current()]+'。群主负责协调，权限按已授权规则执行。]\n'+r['body']
  text=r['body'];k=r['target']
+ if k in provider_names() or k.partition(':')[0] in provider_names():
+  out=provider_chat(r,k)
+  if out is not None:return out
  if k=='codex':return codex(r)
  if k.startswith('codex:'):return codex(r,k.split(':',1)[1])
  if k=='ollama':return local_chat(r)
@@ -266,6 +298,8 @@ def respond(g,r):
   cli['wait'](a,rid,180,lambda state,body:answers.append((state,body)))
   if answers[-1][0]!='completed':raise ValueError('主会话本轮未完成，使用 /status 核对。')
   return answers[-1][1] or '本轮已结束，未返回文本。'
+ out=provider_chat(r,k)
+ if out is not None:return out
  raise ValueError('未知路由')
 def finish(r,reply,state):
  with connect() as c:

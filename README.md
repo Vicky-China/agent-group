@@ -20,6 +20,33 @@ cp providers.toml.example providers.toml   # 填你的 AI CLI
 python3 -c "from plugins.providers import discover; print(list(discover()))"
 ```
 
+## 演示（无需任何真实 AI）
+
+`demo/quickstart.py` 用临时数据目录跑一遍完整链路：注册两个 CLI 模板
+provider（echo / echo2）→ 用户发一条 `@echo ...` → 路由到该成员 →
+调用 provider → 回复写回群聊：
+
+```sh
+python3 demo/quickstart.py
+```
+
+输出示例：
+
+```
+providers: ['echo', 'echo2', 'ollama']
+targets:   ['codex', 'SuperAgent', 'Qoder', 'Ollama', 'echo', 'echo2']
+parse -> echo | hello from the agent-group demo
+routed to: echo
+reply: ECHO: ...
+  #1 user -> echo: hello from the agent-group demo [done]
+  #2 echo -> user: ECHO: ... [done]
+```
+
+`core/room.py` 的 `respond()` 现在优先走 `plugins/providers` 的
+provider（`@name` 或 `@name:model`），找不到才回落旧的内置适配器
+（codex / qoder / superagent）。想接新 AI 只需在 `providers.toml`
+加一个 `[provider.xxx]` 或在 `plugins/providers/` 放一个 `.py`。
+
 接外部 AI 为群成员：
 
 ```sh
