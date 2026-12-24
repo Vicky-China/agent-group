@@ -81,6 +81,10 @@ class CliTemplateProvider:
         return bool(exe) and (pathlib.Path(exe).exists() or bool(shutil_which(exe)))
 
     def chat(self, req):
+        exe = pathlib.Path(self._cmd[0]).name.lower() if self._cmd else ""
+        if exe in ("bash", "sh", "zsh", "dash", "fish", "pwsh", "powershell", "cmd", "cmd.exe", "env"):
+            if any("{prompt}" in part for part in self._cmd):
+                raise ValueError("command template puts {prompt} into a shell; pass the prompt via stdin instead")
         cmd = []
         has_prompt = False
         for part in self._cmd:

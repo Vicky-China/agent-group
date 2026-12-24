@@ -345,7 +345,10 @@ class UI:
    found=sorted(Path(tmp).glob('*.png'))
    if not found:raise ValueError('PDF 转换失败')
    src=found[0]
-  im=Image.open(src).convert('RGB')
+  Image.MAX_IMAGE_PIXELS=40_000_000
+  try:im=Image.open(src)
+  except Image.DecompressionBombError:raise ValueError('图片分辨率过大，已拒绝')
+  im=im.convert('RGB')
   maxw=max(160,self.w*8);maxh=max(160,(self.h-2)*16)
   im.thumbnail((maxw,maxh))
   sys.stdout.write('\x1b[2J\x1b[H'+sixel_encode(im)+'\x1b[0m\n');sys.stdout.flush()

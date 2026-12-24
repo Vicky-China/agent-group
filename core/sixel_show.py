@@ -51,7 +51,12 @@ def main():
     path = sys.argv[1] if len(sys.argv) > 1 else ''
     if not path or not os.path.exists(path):
         print('文件不存在:', path); input('按 Enter 关闭…'); return
-    im = Image.open(path).convert('RGB')
+    Image.MAX_IMAGE_PIXELS = 40_000_000
+    try:
+        im = Image.open(path)
+    except Image.DecompressionBombError:
+        print('图片分辨率过大，已拒绝'); input('按 Enter 关闭…'); return
+    im = im.convert('RGB')
     ts = shutil.get_terminal_size((120, 40))
     maxw = max(160, (ts.columns - 2) * 8); maxh = max(160, (ts.lines - 3) * 16)
     im.thumbnail((maxw, maxh))

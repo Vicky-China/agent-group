@@ -75,3 +75,12 @@ If `{prompt}` is absent the prompt is passed on stdin; stdout becomes
 
 Per the repository licence addendum, no Claude / Claude Code provider is
 included or accepted.
+
+## Security note
+
+Prefer passing the prompt via **stdin** (omit `{prompt}` from `command`).
+`{prompt}` is substituted literally into the argv list (no shell is used), so
+it is safe with ordinary CLIs; but never wrap it in a shell such as
+`["bash","-c","myai {prompt}"]` — a prompt could then inject shell syntax.
+Templates whose executable is a shell with `{prompt}` in its arguments are
+rejected at runtime.
