@@ -169,6 +169,14 @@ def new_topic(title):
  k=uuid.uuid4().hex[:10]
  with connect() as c:c.execute('insert into topics values(?,?,?,?)',(k,title,time.time(),time.time()))
  return select_topic(k)
+def rename_topic(key,title):
+ title=str(title or '').strip()
+ if not title:raise ValueError('名字不能为空')
+ handoff.check(title,48)
+ if '\n' in title:raise ValueError('会话名不能换行')
+ t=select_topic(key)
+ with connect() as c:c.execute('update topics set title=? where id=?',(title,t['id']))
+ return select_topic(t['id'])
 def folder(topic):
  if not re.fullmatch(r'main|[0-9a-f]{10}',topic):raise ValueError('无效会话')
  d=root/'conversations'/topic
@@ -295,6 +303,11 @@ def post(who,body,target='',topic='main'):
    if ':' not in target and target not in alias.values() and not c.execute(
        'select 1 from members where name=?',(target,)).fetchone():
     raise ValueError('无效成员')
+   if topic!='main':
+    trow=c.execute('select title from topics where id=?',(topic,)).fetchone()
+    if trow and str(trow[0]).startswith('新会话') and not c.execute('select 1 from msgs where topic=? limit 1',(topic,)).fetchone():
+     name=re.sub(r'\s+',' ',body).strip()
+     if name:c.execute('update topics set title=? where id=?',(name[:24]+('…' if len(name)>24 else ''),topic))
    if c.execute("select count(*) from msgs where state in ('pending','running')").fetchone()[0]>=8:raise ValueError('队列已满，请稍候')
   elif target:raise ValueError('AI 发言不自动触发推理')
   return c.execute('insert into msgs(topic,ts,author,target,body,state) values(?,?,?,?,?,?)',(topic,time.time(),who,target,body,'pending' if who=='user' else 'posted')).lastrowid

@@ -24,7 +24,7 @@ menu=[('ai','接入与管理 AI',''),
  ('tickets','工单中心','F2'),('inbox','群组收件箱','F3'),('quota','额度与用量','F4'),('status','服务与通道','F5'),
  ('history','本机终端对话','F6'),('handoff','查看任务断点',''),('duty','副群主代管状态',''),('reply','上次回复或指定请求',''),('img','渲染图片/PDF',''),('show','输入工单编号',''),('remember','写入共享记忆',''),('memory','查看共享记忆',''),
  ('help','快捷键与指令','F1'),('clear','清空当前屏幕','Ctrl+L'),('theme','切换深浅配色',''),('reconnect','重连本机服务',''),
- ('exit','退出终端','Ctrl+D')]
+ ('rename','重命名当前会话',''),('exit','退出终端','Ctrl+D')]
 titles=dict((k,v) for k,v,_ in menu)
 THEMES={
  'mist-dark':(False,('#52dfc2','#e1e8f5','#97a9be','#ffc481','#163f43','#1c293c','#ff9596','#485e75')),
@@ -636,6 +636,14 @@ class UI:
     b=self.room.memory_block(20,2000)
     self.toast('共享记忆 · '+(b.replace('\n',' ｜ ')[:110] if b else '（空）'))
    except Exception as e:self.toast(self.clean(str(e)))
+   return
+  if k=='rename':
+   if not self.group:self.toast('只在群聊会话里可用')
+   elif not arg.strip():self.toast('用法：/rename <新名字>')
+   else:
+    try:
+     t=self.room.rename_topic(self.topic['id'],arg);self.topic=t;self.toast('已改名：'+self.clean(t['title']))
+    except ValueError as e:self.toast(self.clean(str(e)))
    return
   if k=='new' or k=='resume' and arg:
    try:self.activate(self.room.new_topic(arg) if k=='new' else self.room.select_topic(arg))
