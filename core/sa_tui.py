@@ -840,6 +840,14 @@ class UI:
    bind(key)(lambda e,k=cmd:self.open(k))
  def run(self):
   sys.path.insert(0,str(self.c.code))
+  import signal
+  def bye(*a):
+   try:self.room.delete_topic(self.topic.get('id') if isinstance(self.topic,dict) else '')
+   except Exception:pass
+   os._exit(0)
+  for sig in (signal.SIGHUP,signal.SIGTERM):
+   try:signal.signal(sig,bye)
+   except Exception:pass
   try:
    self.last_poll=-100;self.app.run(pre_run=lambda:self.open('resume') if self.initial_pick else None)
   finally:

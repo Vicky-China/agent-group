@@ -148,9 +148,9 @@ def delete_topic(tid):
   if c.execute('select 1 from msgs where topic=? limit 1',(tid,)).fetchone():return 0
   c.execute('delete from topics where id=?',(tid,));c.execute('delete from sessions where topic=?',(tid,))
   return 1
-def prune_empty():
+def prune_empty(older_than=0):
  with connect() as c:
-  ids=[r[0] for r in c.execute("select t.id from topics t where t.id!='main' and not exists(select 1 from msgs m where m.topic=t.id)")]
+  ids=[r[0] for r in c.execute("select t.id from topics t where t.id!='main' and not exists(select 1 from msgs m where m.topic=t.id) and coalesce(t.used,t.created,0)<=?",(time.time()-older_than,))]
   for i in ids:
    c.execute('delete from topics where id=?',(i,))
    c.execute('delete from sessions where topic=?',(i,))
@@ -455,12 +455,13 @@ def host(g):
   fcntl.flock(lock,fcntl.LOCK_EX)
   with connect() as c:
    c.execute("update msgs set state='interrupted' where state='running'")
-  workers={};last=0
+  workers={};last=0;last_clean=0
   while True:
    try:
     with connect() as c:
      c.execute('insert or replace into heartbeat values(1,?)',(time.time(),))
      if time.time()-last>3:sync_tasks(g,c);last=time.time()
+     if time.time()-last_clean>60:prune_empty(600);last_clean=time.time()
      c.execute("update msgs set state='expired' where state='pending' and ts<? and target in (select name from members)",(time.time()-300,))
      ready=ready_lanes(c)
     for (lane,) in ready:
