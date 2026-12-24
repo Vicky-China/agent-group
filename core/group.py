@@ -159,6 +159,11 @@ def run(r,stage):
    with db() as billing:billing.execute('insert or ignore into charges values(?,?,?)',(r['id'],time.time(),amount))
   if final.get('is_error'):raise ValueError('调用失败')
   return final['result'].strip()
+def notify(body):
+ try:
+  import room
+  room.post('system',str(body)[:600],'','main')
+ except Exception:pass
 def handle(me,n,p):
  c=db()
  try:return action_db(c,me,n,p)
@@ -226,6 +231,7 @@ def action_db(c,me,n,p):
   c.execute('update dispatch set chosen=?,assigned=? where id=?',(choice,utc(),i))
   c.execute('update requests set target=?,model=?,updated=? where id=?',(target,model,utc(),i))
   c.commit()
+  notify('调度：'+choice+' → '+target+(' / '+model if model else '')+' · 任务：'+str(r['body'] or '')[:80])
   return handle(me,'inbox',dict(id=i))
  delegated=me in deputy and grant and routes.get(grant['chosen'])==(to,r['model']) and r['sender'] in chiefs()
  if action=='close' and me in managers|deputy|{r['sender'],to} and s!='running':s='closed'
@@ -248,6 +254,7 @@ def action_db(c,me,n,p):
  else:raise ValueError('角色或阶段不允许')
  c.execute('update requests set state=?,plan=?,approval=?,reply=?,updated=? where id=?',(s,r['plan'],r['approval'],r['reply'],utc(),i));c.commit()
  if stage:
+  notify('调用：'+to+(' / '+r['model'] if r.get('model') else '')+' · 阶段 '+stage+' · 任务：'+str(r['body'] or '')[:80])
   try:
    result=run(r,stage);h.check(result,8000)
    s='accepted' if stage=='accept' and re.search(r'确认接受|接受任务|已接受|同意接受',result) and not re.search(r'不接受|无法接受|拒绝',result) else 'failed' if stage=='accept' else 'done'
