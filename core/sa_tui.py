@@ -245,7 +245,8 @@ class UI:
    status={'running':'回复中','pending':'排队中','failed':'失败','expired':'已过期','interrupted':'已中断'}.get(r['state'],'')
    head=('SuperAgent' if who=='system' else name)+(' · '+role if who!='user' else '')+tag
    color='hot' if who in ('user',self.leader) else 'warn' if r['state']=='failed' else 'accent'
-   rows.append([(color,fit('  '+head,max(8,self.w-25))),('soft',fit((status+'  ' if status else '')+when,24))])
+   right=(status+'  ' if status else '')+when
+   rows.append([(color,fit('  '+head,max(4,self.w-width(right)-1))),('soft',' '+right)])
    rows.extend(self.message('',r['body'])[1:])
    if self.show_trace and r['trace']:
     rows.pop()
