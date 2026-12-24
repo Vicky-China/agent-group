@@ -171,7 +171,7 @@ class UI:
   state='● '+self.health+'  '
   if self.group:state=('● 转发在线  ' if self.room_on else '○ 转发离线  ')
   elif self.w>72:state=self.model+'    '+state
-  if self.w>=92:state=(('群主 @'+self.lead.labels[self.leader]+' · 默认 SuperAgent') if self.group else self.load)+'    '+state
+  if self.w>=92:state=(('群主 @'+self.lead.labels[self.leader]+('' if self.leader=='superagent' else ' · 默认 SuperAgent')) if self.group else self.load)+'    '+state
   return lines([[('tag',label),('banner',fit(left,max(1,self.w-width(label+state)))),('muted',state)]])
  def rule_text(self):
   label=''
