@@ -546,7 +546,9 @@ class UI:
     self.room_busy=False
     if err:self.room_on=False;continue
     if value['topic']!=self.topic['id']:continue
+    old_last=self.feed[-1]['id'] if self.feed else 0
     self.leader=value['leader'];self.acting=value['acting'];self.room_on=value['online'];self.feed=value['messages']
+    if self.feed and self.feed[-1]['id']!=old_last:self.sel=None;self.drag=False
    elif name=='poll':
     if err:self.api=None;self.health='离线';self.warn=info;continue
     self.api,self.model,self.tickets,load,self.warn,d=value
@@ -697,7 +699,7 @@ class UI:
    elif not self.input.text:
     if delta<0 and self.group and self.more<1000 and len(self.feed)>=self.more:
      self.more+=80;self.room_at=0
-    self.offset=max(0,self.offset-delta)
+    self.offset=max(0,self.offset-delta);self.sel=None;self.drag=False
    elif delta>0:self.input.buffer.auto_down()
    else:self.input.buffer.auto_up()
   @bind('c-p')
@@ -718,7 +720,7 @@ class UI:
    else:
     if self.group and d>0 and self.more<1000 and len(self.feed)>=self.more:
      self.more+=80;self.room_at=0
-    self.offset=max(0,self.offset+d)
+    self.offset=max(0,self.offset+d);self.sel=None;self.drag=False
   @bind('<vt100-mouse-event>')
   def vtmouse(e):
    d=getattr(e,'data','') or ''
@@ -735,7 +737,7 @@ class UI:
     else:
      if self.group and d3>0 and self.more<1000 and len(self.feed)>=self.more:
       self.more+=80;self.room_at=0
-     self.offset=max(0,self.offset+d3)
+     self.offset=max(0,self.offset+d3);self.sel=None;self.drag=False
     return
    if code&3==2 and final=='M':
     text=self.sel_text()
@@ -765,9 +767,9 @@ class UI:
    else:
     if self.group and d>0 and self.more<1000 and len(self.feed)>=self.more:
      self.more+=80;self.room_at=0
-    self.offset=max(0,self.offset+d)
+    self.offset=max(0,self.offset+d);self.sel=None;self.drag=False
   @bind('c-end')
-  def end(e):self.offset=0
+  def end(e):self.offset=0;self.sel=None;self.drag=False
   @bind('escape')
   def back(e):
    if self.sel:self.sel=None;self.drag=False;return
