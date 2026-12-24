@@ -609,6 +609,9 @@ class UI:
   self.generation+=1;self.page='';self.items=[];self.detail=None;self.index=0;self.loading=False;self.offset=0
  def activate(self,topic):
   self.drafts[self.topic['id'] if self.group else 'direct']=self.input.text
+  if self.group and self.topic['id']!=topic['id']:
+   try:self.room.delete_topic(self.topic['id'])
+   except Exception:pass
   self.close();self.group=True;self.feed=[];self.topic=topic;self.more=80
   draft=self.drafts.get(topic['id'],'')
   self.input.buffer.document=Document(draft,len(draft))
