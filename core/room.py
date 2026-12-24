@@ -45,6 +45,18 @@ def register_providers():
   if n not in (t[2] for t in targets):targets.append((n,n,n))
   alias.setdefault(n.lower(),n)
   names.setdefault(n,n)
+ with connect() as c:
+  for r in c.execute('select name,label from members'):
+   alias.setdefault(r['name'].lower(),r['name'])
+   names.setdefault(r['name'],r['label'] or r['name'])
+def register_member(name,label=''):
+ with connect() as c:
+  c.execute('insert or replace into members(name,label) values(?,?)',(name,label or name))
+ alias.setdefault(name.lower(),name);names.setdefault(name,label or name)
+def member_names():
+ try:
+  with connect() as c:return {r['name'] for r in c.execute('select name from members')}
+ except Exception:return set()
 def provider_chat(r,k):
  pr=providers()
  base,_,mdl=k.partition(':')
@@ -68,6 +80,7 @@ def parse(text):
    if (base+':'+mdl) in alias:target=alias[base+':'+mdl]
    elif base in ('qoder','codex') and mdl:target=alias[base];rest=':'+mdl+' '+rest
    else:raise ValueError('未识别成员或模型，输入 @ 选择。')
+  elif tag in member_names():target=tag
   else:raise ValueError('未识别成员，输入 @ 选择。一次只点名一位。')
   text=rest.strip()
   if text.startswith(('@','＠')):raise ValueError('每条消息请只点名一位成员')
@@ -82,6 +95,7 @@ def connect():
    c.execute('create table if not exists msgs(id integer primary key autoincrement,ts real,author text,target text,body text,state text,parent integer,unique(parent))')
    c.execute('create table if not exists heartbeat(id integer primary key,ts real)')
    c.execute('create table if not exists mirror(id text primary key,stamp text)')
+   c.execute('create table if not exists members(name text primary key,label text)')
    yield c
  finally:c.close()
 def initialize():
@@ -216,7 +230,7 @@ def post(who,body,target='',topic='main'):
   if not c.execute('select 1 from topics where id=?',(topic,)).fetchone():raise ValueError('会话不存在')
   if not live(c):raise ValueError('SuperAgent 群聊转发未就绪，请检查服务。')
   if who=='user':
-   if target not in alias.values():raise ValueError('无效成员')
+   if target not in alias.values() and target not in member_names():raise ValueError('无效成员')
    if c.execute("select count(*) from msgs where state in ('pending','running')").fetchone()[0]>=8:raise ValueError('队列已满，请稍候')
   elif target:raise ValueError('AI 发言不自动触发推理')
   return c.execute('insert into msgs(topic,ts,author,target,body,state) values(?,?,?,?,?,?)',(topic,time.time(),who,target,body,'pending' if who=='user' else 'posted')).lastrowid

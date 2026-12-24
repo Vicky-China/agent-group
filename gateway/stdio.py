@@ -34,6 +34,7 @@ def main():
     name = sys.argv[1]
     topic = sys.argv[2] if len(sys.argv) > 2 else "main"
     room.initialize()
+    room.register_member(name, name)
     out = sys.stdout
     lock = threading.Lock()
     stop = threading.Event()
@@ -85,12 +86,7 @@ def main():
                               (row["topic"], time.time(), name, "user", text, "done", rid))
         elif kind == "say":
             text = str(msg.get("text", ""))
-            to = str(msg.get("to", "")).lstrip("@")
-            if to:
-                target, body = room.parse("@" + to + " " + text)
-            else:
-                target, body = "", text
-            room.post(name, body, target, topic)
+            room.post(name, text, "", topic)
     stop.set()
 
 

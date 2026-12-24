@@ -42,6 +42,17 @@ reply: ECHO: ...
   #2 echo -> user: ECHO: ... [done]
 ```
 
+外部 AI 接入演示（不需要真实 AI，网关会先把 `extbot` 注册成群成员）：
+
+```sh
+python3 demo/gateway_demo.py
+# posted  : hello external ai
+# gateway : {"type":"message","id":1,"topic":"main","from":"user","text":"hello external ai"}
+#   #1 user -> extbot: hello external ai [done]
+#   #2 extbot -> user: hi from extbot [done]
+# OK: external AI joined the room via stdio gateway
+```
+
 `core/room.py` 的 `respond()` 现在优先走 `plugins/providers` 的
 provider（`@name` 或 `@name:model`），找不到才回落旧的内置适配器
 （codex / qoder / superagent）。想接新 AI 只需在 `providers.toml`

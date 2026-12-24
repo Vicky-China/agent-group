@@ -1,7 +1,8 @@
 # stdio gateway: let another AI join the group
 
 `gateway/stdio.py` bridges an external AI process into the group chat with
-JSON lines on stdin/stdout.
+JSON lines on stdin/stdout. Starting the gateway registers the member name in
+the room (`members` table), so `@name` resolves to it.
 
 ```sh
 python3 gateway/stdio.py <member-name> [topic]
