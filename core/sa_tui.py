@@ -247,14 +247,14 @@ class UI:
    color='hot' if who in ('user',self.leader) else 'warn' if r['state']=='failed' else 'accent'
    rows.append([(color,fit('  '+head,max(8,self.w-25))),('soft',fit((status+'  ' if status else '')+when,24))])
    rows.extend(self.message('',r['body'])[1:])
-   if self.show_trace and r['trace']:
+   if self.show_trace and r.get('target') and r['target'] not in ('user',''):
     rows.pop()
-    tl=self.trace_rows(r['trace'])
-    tail=''
-    if r['elapsed'] is not None:tail+=f"   ·   {r['elapsed']:.1f}s"
-    if r['state']=='failed':tail+='   ·   未完成'
-    if tl and tail:tl[0]+=tail
-    for ln in tl:rows.extend([[('soft',part)] for part in wrap(ln,self.w-3)])
+    tn=names.get(r['target'],r['target'])
+    st={'pending':'排队中','running':'进行中','done':'完成','failed':'失败','expired':'已过期','interrupted':'已中断','posted':'已发'}.get(r['state'],r['state'])
+    ex=f"  {r['elapsed']:.1f}s" if r.get('elapsed') is not None and r['state'] in ('done','failed') else ''
+    task=re.sub(r'\s+',' ',str(r.get('body') or '').split('\n')[0]).strip()[:70]
+    line='    ↳ @'+tn+' · 任务：'+task+' · '+st+ex
+    for part in wrap(line,self.w-3):rows.append([('soft',part)])
     rows.append([])
   self.render_key=key;self.render_rows=rows
   return rows
@@ -391,11 +391,8 @@ class UI:
     rows=self.welcome() if not self.history else [[]]
     for k,body in self.history[-80:]:
      if k=='trace':
-      if self.show_trace:
-       for ln in self.trace_rows(body):rows.append([('soft',clip(ln,self.w-2))])
+      continue
      else:rows+=self.message(k,body,'hot' if k=='你' else 'warn' if k=='提示' else 'accent')
-    if self.pending and self.show_trace and self.pending.get('trace'):
-     for ln in self.trace_rows(self.pending['trace']):rows.append([('soft',clip(ln,self.w-2))])
     if self.pending and self.pending.get('partial'):rows+=self.message('SuperAgent',self.pending['partial'])
    self.offset=min(self.offset,max(0,len(rows)-n))
    start=max(0,len(rows)-n-self.offset);rows=rows[start:start+n]
