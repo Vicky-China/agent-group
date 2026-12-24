@@ -324,6 +324,7 @@ def grant_full_access(a,sid):
 def respond(g,r):
  r=shared_request(r)
  r['body']='[群组角色：当前群主 @'+lead.labels[lead.current()]+'。群主负责协调，权限按已授权规则执行。]\n'+r['body']
+ if r['topic']!='main':r['body']='[本对话是群聊子对话 topic='+r['topic']+'：调用 aigroup 的 request / chat_post 时请传 topic="'+r['topic']+'"，派单通知与回复才会回到本对话。]\n'+r['body']
  text=r['body'];k=r['target']
  if k in provider_names() or k.partition(':')[0] in provider_names():
   out=provider_chat(r,k)
@@ -389,7 +390,7 @@ def pump(g,lane):
    finish(r,label,'failed')
 def sync_tasks(g,c):
  with g.db() as src:
-  rows=src.execute("select id,sender,target,state,task,updated from requests order by updated desc limit 40").fetchall()
+  rows=src.execute("select id,sender,target,state,task,updated,topic from requests order by updated desc limit 40").fetchall()
   import duty
   acting=bool(duty.roster())
   before=c.execute("select stamp from mirror where id='lead'").fetchone()
@@ -406,7 +407,7 @@ def sync_tasks(g,c):
    c.execute('insert or replace into mirror values(?,?)',(r['id'],mark))
    if first:continue
    body=names.get(r['sender'],r['sender'])+' → '+names.get(r['target'],r['target'])+' · '+r['task']+' · '+r['state']+' · /inbox '+r['id']
-   c.execute("insert into msgs(ts,author,target,body,state) values(?,'system','',?,'posted')",(time.time(),body))
+   c.execute("insert into msgs(topic,ts,author,target,body,state) values(?,?, 'system','',?, 'posted')",(r['topic'] if 'topic' in r.keys() and r['topic'] else 'main',time.time(),body))
 def host(g):
  initialize()
  with open(root/'room.lock','a') as lock:
