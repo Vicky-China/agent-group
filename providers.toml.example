@@ -1,0 +1,17 @@
+# Copy to providers.toml and adjust. Each [provider.<name>] becomes an
+# @<name> member reachable through the framework's provider interface.
+#
+# Placeholders: {prompt} {model} {session} {system}
+# If {prompt} is missing, the prompt is passed on stdin.
+
+[provider.myai]
+label = "My AI"
+command = ["myai", "--model", "{model}", "-p"]
+models = ["myai-small", "myai-large"]
+caps = { cloud = true, tools = false, session = false }
+
+# [provider.mylocalcli]
+# label = "My Local CLI"
+# command = ["my-local-cli", "ask", "-m", "{model}"]
+# list_models = ["my-local-cli", "models"]
+# caps = { cloud = false }
