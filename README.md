@@ -1,5 +1,7 @@
 # agent-group
 
+简体中文 | [English](README.en.md)
+
 一个轻量的本机「AI 群」框架：把多个 AI（云端模型、本地模型、CLI 工具、外部进程）当成**群成员**放进同一个群聊协作，由**群主**负责调度、派单与验收。
 
 > 纯本机、纯 Python 标准库 + SQLite，无强制第三方依赖（图片渲染可选 Pillow / pdftoppm）。
