@@ -297,11 +297,11 @@ class UI:
     code=not code
     if code:rows.append([('soft','    '+(ln.strip()[3:] or 'code'))])
     continue
-   if not code and len(ln)<=max(20,self.w-6):
+   if not code and width(ln)<=max(20,self.w-8):
     st='hot' if ln.lstrip().startswith('#') else 'base'
     rows.append([(st,'    ')]+self.inline(ln,st));continue
-   for part in wrap(ln,self.w-6):
-    if code:rows.append([('line','  │ '),('code',fit(part,self.w-5))])
+   for part in wrap(ln,self.w-8):
+    if code:rows.append([('line','  │ '),('code',fit(part,self.w-7))])
     else:rows.append([('hot' if part.startswith('#') else 'base','    '+part)])
   return rows+[[]]
  def last_reply(self):
