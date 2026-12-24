@@ -26,8 +26,17 @@ menu=[('ai','接入与管理 AI',''),
  ('help','快捷键与指令','F1'),('clear','清空当前屏幕','Ctrl+L'),('theme','切换深浅配色',''),('reconnect','重连本机服务',''),
  ('exit','退出终端','Ctrl+D')]
 titles=dict((k,v) for k,v,_ in menu)
-def palette(light):
- c=('#3F6CC4','#343945','#626978','#8A6A00','#D5DEF2','#DCE4FB','#C65D6B','#A6ADBA') if light else ('#52dfc2','#e1e8f5','#97a9be','#ffc481','#163f43','#1c293c','#ff9596','#485e75')
+THEMES={
+ 'mist-dark':(False,('#52dfc2','#e1e8f5','#97a9be','#ffc481','#163f43','#1c293c','#ff9596','#485e75')),
+ 'mist-light':(True,('#3F6CC4','#343945','#626978','#8A6A00','#D5DEF2','#DCE4FB','#C65D6B','#A6ADBA')),
+ 'pink-night':(False,('#F27BA6','#F0E4E9','#A8929C','#E3B56C','#55303E','#2E2229','#E66A6A','#77646D')),
+ 'pink-day':(True,('#DE6E96','#3D2B33','#9A8790','#B97F2E','#F3D7E0','#F9ECF1','#C24D5C','#B3A3AC')),
+}
+THEME_ORDER=['mist-dark','mist-light','pink-night','pink-day']
+def palette(name):
+ if name=='light':name='mist-light'
+ if name=='dark':name='mist-dark'
+ light,c=THEMES.get(name,THEMES['mist-dark'])[0],THEMES.get(name,THEMES['mist-dark'])[1]
  a,t,m,y,bg,bar,red,d=c
  return Style.from_dict(dict(base=t,accent=a+' bold',soft=m,line=d,hot=y+' bold',warn=red,banner='bg:'+bar+' '+t,tag='bg:'+a+' '+('#ffffff' if light else '#102c32')+' bold',select='bg:'+bg+' '+a+' bold',muted='bg:'+bar+' '+m,code='bg:'+bar+' '+a,entry=t,placeholder=m,**{'text-area':t,'text-area.prompt':a,'text-area.placeholder':m,'selected-text':'bg:'+bg+' '+t}))
 def width(s):return get_cwidth(s)
@@ -105,7 +114,9 @@ class UI:
   self.offset=0;self.saved_offset=0;self.pending=None;self.last='';self.last_poll=0;self.loading=False
   self.sel=None;self.drag=False;self.vtexts=[];self.sel_start=None;self.trace_open=False
   self.model='本机服务';self.health='连接中';self.load='';self.tickets='—';self.warn='';self.duty='';self.notice='';self.expire=0
-  self.detail=None;self.generation=0;self.last_esc=0;self.light=os.getenv('SA_THEME')=='light'
+  self.detail=None;self.generation=0;self.last_esc=0;self.theme=os.getenv('SA_THEME','mist-dark')
+  if self.theme=='light':self.theme='mist-light'
+  if self.theme=='dark' or self.theme not in THEMES:self.theme='mist-dark'
   self.kb=KeyBindings()
   self.input=TextArea(multiline=True,wrap_lines=True,height=Dimension(min=1,max=6,preferred=1),history=InMemoryHistory(),style='class:entry',
      prompt=[('class:accent',' ❯ ')],input_processors=[ConditionalProcessor(AfterInput(lambda:[('class:soft','本群共享前文 · @ 点名，不点名由 SuperAgent 回复' if self.group else '输入任务，或按 / 查看命令')]),Condition(lambda:not self.input.text))])
@@ -118,8 +129,8 @@ class UI:
   self.menuwin=pane(self.commands,lambda:Dimension.exact(min(len(self.matches()),self.menu_limit)))
   frame=HSplit([pane(self.top,1),self.body,self.menuwin,pane(self.rule,1),self.input,pane(self.bottom,1),pane(self.footer,1)])
   self.keys()
-  self.styles=[palette(False),palette(True)]
-  self.app=Application(layout=Layout(frame,focused_element=self.input),key_bindings=self.kb,full_screen=True,style=DynamicStyle(lambda:self.styles[int(self.light)]),
+  self.styles={n:palette(n) for n in THEME_ORDER}
+  self.app=Application(layout=Layout(frame,focused_element=self.input),key_bindings=self.kb,full_screen=True,style=DynamicStyle(lambda:self.styles[self.theme]),
     mouse_support=True,refresh_interval=.18,min_redraw_interval=.035,before_render=self.drain,color_depth=ColorDepth.DEPTH_24_BIT)
   self.app.ttimeoutlen=.055;self.app.timeoutlen=.28
  @property
@@ -136,6 +147,9 @@ class UI:
   if t.startswith('/leader ') and not self.page:
    prefix=t[8:].lstrip('@＠').lower()
    return [('leader @'+v,'指定全局群主','Tab') for k,v in self.lead.labels.items() if k.startswith(prefix)]
+  if not self.page and t.startswith('/theme '):
+   pref=t[7:].strip().lower()
+   return [(n,'主题','Tab') for n in THEME_ORDER if n.startswith(pref)]
   if not self.page and t.startswith(('@','＠')) and not re.search(r'[\s，,:：]',t):
    a=t[1:].lower()
    return [('@'+n,v,'Tab') for n,v,k in self.room.targets if a in n.lower() or a in k or self.room.alias.get(a)==k]
@@ -580,7 +594,15 @@ class UI:
    draft=self.drafts.get(self.topic['id'] if self.group else 'direct','')
    self.input.buffer.document=Document(draft,len(draft));return
   if k=='exit':self.app.exit();return
-  if k=='theme':self.light=not self.light;return
+  if k=='theme':
+   if arg:
+    t=arg.strip().lstrip('/').lower()
+    if t in THEMES:self.theme=t;self.toast('主题 '+t)
+    else:self.toast('主题可选：'+' / '.join(THEME_ORDER))
+   else:
+    i=THEME_ORDER.index(self.theme) if self.theme in THEME_ORDER else 0
+    self.theme=THEME_ORDER[(i+1)%len(THEME_ORDER)];self.toast('主题 '+self.theme+' · /theme <名字> 直选')
+   return
   if k=='clear':
    if self.group:self.floor=self.feed[-1]['id'] if self.feed else self.floor
    else:self.history=[]
