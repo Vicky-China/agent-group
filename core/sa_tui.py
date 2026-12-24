@@ -246,7 +246,10 @@ class UI:
    head=('SuperAgent' if who=='system' else name)+(' · '+role if who!='user' else '')+tag
    color='hot' if who in ('user',self.leader) else 'warn' if r['state']=='failed' else 'accent'
    right=(status+'  ' if status else '')+when
-   rows.append([(color,fit('  '+head,max(4,self.w-width(right)-1))),('soft',' '+right)])
+   rw=width(right)
+   head_w=min(width('  '+head),max(4,self.w-rw-5))
+   pad=max(1,self.w-4-head_w-rw)
+   rows.append([(color,fit('  '+head,head_w)),('soft',' '*pad+right)])
    rows.extend(self.message('',r['body'])[1:])
    if self.show_trace and r['trace']:
     rows.pop()
@@ -261,14 +264,22 @@ class UI:
   return rows
  def ai_task_lines(self):
   stmap={'pending':'排队中','running':'进行中','done':'完成','failed':'失败','expired':'已过期','interrupted':'已中断','posted':'已发'}
-  names=self.room.names;out=[];seen=set()
+  names=self.room.names;out=[];seen=set();sysn=0
   for m in reversed(self.feed):
    t=m.get('target') or ''
+   b=str(m.get('body') or '').split('\n')[0].strip()
+   if not t and m.get('author')=='system' and b.startswith(('调度：','调用：')):
+    if sysn>=3:continue
+    sysn+=1
+    label,rest=('派单',b[3:]) if b.startswith('调度：') else ('调用',b[3:])
+    head,task=(rest.split('· 任务：',1)+[''])[:2]
+    out.append(label+'：'+head.strip()+' · 任务：'+re.sub(r'\s+',' ',task).strip()[:36])
+    continue
    if not t or t=='user' or t in seen:continue
    seen.add(t)
    st=stmap.get(m['state'],m['state'])
    ex=f"  {m['elapsed']:.1f}s" if m.get('elapsed') is not None and m['state'] in ('done','failed') else ''
-   task=re.sub(r'\s+',' ',str(m.get('body') or '').split('\n')[0]).strip()[:40]
+   task=re.sub(r'\s+',' ',b)[:40]
    out.append('@'+names.get(t,t)+' · 任务：'+task+' · '+st+ex)
    if len(out)>=5:break
   return out
