@@ -1,4 +1,4 @@
-import os,sys,shutil,re,json,fcntl,tempfile,urllib.parse,subprocess
+import os,sys,shutil,re,json,fcntl,tempfile,urllib.parse
 from pathlib import Path
 import room
 root=room.root
@@ -6,7 +6,7 @@ config=root/'ai.json'
 def read():
  return json.loads(config.read_text()) if config.exists() else {}
 def refresh():
- room.targets[:]=room.targets[:4]
+ room.targets[:]=list(getattr(room,'BUILTIN_TARGETS',room.targets[:4]))
  for k in list(room.alias):
   if k not in room.RESERVED and ':' not in k:room.alias.pop(k)
  room.register_providers()

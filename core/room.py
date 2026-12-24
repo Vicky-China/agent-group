@@ -10,6 +10,7 @@ import handoff,lead
 root=handoff.base
 names={'user':'你','superagent':'SuperAgent','codex':'codex','qoder':'Qoder','ollama':'Ollama','codex-win':'codex · Windows','codex-wsl':'codex · WSL','dsh-wsl':'WSL DSH','dsh-wsl-tui':'WSL TUI','dsh-win':'Windows DSH','dsh-win-tui':'Windows TUI','harness-win':'Harness','harness-win-web':'Harness Web','dsh-wsl-web':'WSL Web'}
 targets=[('codex','共享群上下文','codex'),('SuperAgent','默认回复','superagent'),('Qoder','Qwen3.8-Flash','qoder'),('Ollama','本机 · Qwen3 8B','ollama')]
+BUILTIN_TARGETS=list(targets)
 EXEC='　【角色】你是执行成员。群主/SuperAgent 是经理：框架设计、方向锚定与选择由它决定；你只按分配的具体任务执行，不自行改方向、不越权、不转派。'
 alias={n.lower():k for n,_,k in targets}
 alias.update({'codex':'codex','小灰':'codex','副群主':'superagent','群主':'codex','sa':'superagent'})
@@ -88,7 +89,7 @@ def provider_chat(r,k):
  pr=providers()
  base,_,mdl=k.partition(':')
  if pr is None or base not in pr.discover():return None
- out=pr.call(base,{'prompt':r['body'],'system':None,'model':mdl or None,'session':native(r),'timeout':120,'cwd':str(folder(r['topic'])),'meta':{'topic':r['topic'],'sender':r.get('author','')}})
+ out=pr.call(base,{'prompt':r['body'],'system':EXEC,'model':mdl or None,'session':native(r),'timeout':120,'cwd':str(folder(r['topic'])),'meta':{'topic':r['topic'],'sender':r.get('author','')}})
  if isinstance(out,dict):
   if out.get('session'):native(r,out['session'])
   return str(out.get('text',''))

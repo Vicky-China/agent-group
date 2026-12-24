@@ -132,8 +132,13 @@ class OpenAIChat:
         url = self.conf["url"]
         if not url.endswith("/chat/completions"):
             url += "/chat/completions"
-        body = dict(model=self.conf["model"], stream=False,
-                    messages=[{"role":"user","content":req["prompt"]}])
+        messages = []
+        if req.get("system"):
+            messages.append({"role": "system", "content": str(req["system"])})
+        messages.append({"role": "user", "content": req["prompt"]})
+        body = dict(model=self.conf["model"], stream=False, messages=messages)
+        if self.conf.get("max_tokens"):
+            body["max_tokens"] = int(self.conf["max_tokens"])
         rq = urllib.request.Request(url, json.dumps(body).encode(), headers)
         with urllib.request.build_opener(NoRedirect).open(rq, timeout=req.get("timeout", 90)) as response:
             return {"text": json.load(response)["choices"][0]["message"]["content"]}
@@ -141,8 +146,28 @@ class OpenAIChat:
 
 
 
+_CACHE = {"sig": None, "providers": None}
+
+
+def _signature():
+    parts = []
+    for p in sorted(HERE.glob("*.py")):
+        try:
+            parts.append((p.name, p.stat().st_mtime_ns))
+        except OSError:
+            pass
+    cfg = pathlib.Path(os.environ.get("AGENT_GROUP_PROVIDERS", str(ROOT / "providers.toml")))
+    parts.append(("providers.toml", cfg.stat().st_mtime_ns if cfg.exists() else None))
+    managed = pathlib.Path(os.environ.get("AGENT_GROUP_DATA", ROOT / "core")).expanduser() / "ai.json"
+    parts.append(("ai.json", managed.stat().st_mtime_ns if managed.exists() else None))
+    return tuple(parts)
+
+
 def discover():
     """Return {name: provider-object/module} of all available providers."""
+    sig = _signature()
+    if _CACHE["providers"] is not None and _CACHE["sig"] == sig:
+        return _CACHE["providers"]
     providers = {}
     for p in sorted(HERE.glob("*.py")):
         if p.name.startswith("_"):
@@ -172,6 +197,8 @@ def discover():
             if name not in providers:
                 cls = OpenAIChat if conf["kind"] == "API" else CliTemplateProvider
                 providers[name] = cls(name, conf)
+    _CACHE["sig"] = sig
+    _CACHE["providers"] = providers
     return providers
 
 

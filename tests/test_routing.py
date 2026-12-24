@@ -101,3 +101,26 @@ class Routing(unittest.TestCase):
         for name in ("codex", "Echo", "ollama", "system"):
             with self.assertRaises(ValueError):
                 room.register_member(name)
+
+    def test_provider_discover_is_cached(self):
+        pr = room.providers()
+        self.assertIs(pr.discover(), pr.discover())
+
+    def test_provider_chat_passes_executor_role(self):
+        seen = []
+
+        class FakeProviders:
+            @staticmethod
+            def discover():
+                return {"fake": object()}
+
+            @staticmethod
+            def call(name, req):
+                seen.append(req)
+                return {"text": "ok"}
+
+        r = {"id": 1, "topic": "main", "author": "user", "body": "hi", "target": "fake"}
+        with patch.object(room, "providers", lambda: FakeProviders):
+            with patch.object(room, "folder", lambda t: "/tmp"):
+                self.assertEqual(room.provider_chat(r, "fake"), "ok")
+        self.assertEqual(seen[0]["system"], room.EXEC)
