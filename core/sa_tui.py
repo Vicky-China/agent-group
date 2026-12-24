@@ -318,9 +318,11 @@ class UI:
  def sel_text(self):
   if not self.sel:return ''
   (r1,c1),(r2,c2)=sorted(self.sel)
-  out=[]
-  for i in range(max(0,r1),min(r2,len(self.vtexts)-1)+1):
-   line=self.vtexts[i] if i<len(self.vtexts) else ''
+  base=getattr(self,'view_start',0);out=[]
+  for i in range(r1,r2+1):
+   vi=i-base
+   if vi<0 or vi>=len(self.vtexts):continue
+   line=self.vtexts[vi]
    a=c1 if i==r1 else 0
    b=c2 if i==r2 else len(line)
    out.append(line[a:b])
@@ -329,12 +331,13 @@ class UI:
   self.vtexts=[''.join(t for _,t in r) for r in rows]
   if not self.sel:return rows
   (r1,c1),(r2,c2)=sorted(self.sel)
-  out=[]
+  base=getattr(self,'view_start',0);out=[]
   for i,row in enumerate(rows):
-   if i<r1 or i>r2:out.append(row);continue
+   ai=base+i
+   if ai<r1 or ai>r2:out.append(row);continue
    segs=[];pos=0
    for st,t in row:
-    a=max(pos,c1 if i==r1 else 0);b=min(pos+len(t),c2 if i==r2 else 10**9)
+    a=max(pos,c1 if ai==r1 else 0);b=min(pos+len(t),c2 if ai==r2 else 10**9)
     if a>pos:segs.append((st,t[:a-pos]))
     if b>a:segs.append(('select',t[a-pos:b-pos]))
     if b<pos+len(t):segs.append((st,t[b-pos:]))
@@ -404,7 +407,7 @@ class UI:
      else:rows+=self.message(k,body,'hot' if k=='你' else 'warn' if k=='提示' else 'accent')
     if self.pending and self.pending.get('partial'):rows+=self.message('SuperAgent',self.pending['partial'])
    self.offset=min(self.offset,max(0,len(rows)-n))
-   start=max(0,len(rows)-n-self.offset);rows=rows[start:start+n]
+   start=max(0,len(rows)-n-self.offset);self.view_start=start;rows=rows[start:start+n]
   return lines(self.selview(rows))
  def detail_rows(self):
   return [[]]+self.message(self.detail[0],self.detail[1])
@@ -548,7 +551,6 @@ class UI:
     if value['topic']!=self.topic['id']:continue
     old_last=self.feed[-1]['id'] if self.feed else 0
     self.leader=value['leader'];self.acting=value['acting'];self.room_on=value['online'];self.feed=value['messages']
-    if self.feed and self.feed[-1]['id']!=old_last:self.sel=None;self.drag=False
    elif name=='poll':
     if err:self.api=None;self.health='离线';self.warn=info;continue
     self.api,self.model,self.tickets,load,self.warn,d=value
@@ -699,7 +701,7 @@ class UI:
    elif not self.input.text:
     if delta<0 and self.group and self.more<1000 and len(self.feed)>=self.more:
      self.more+=80;self.room_at=0
-    self.offset=max(0,self.offset-delta);self.sel=None;self.drag=False
+    self.offset=max(0,self.offset-delta)
    elif delta>0:self.input.buffer.auto_down()
    else:self.input.buffer.auto_up()
   @bind('c-p')
@@ -720,7 +722,7 @@ class UI:
    else:
     if self.group and d>0 and self.more<1000 and len(self.feed)>=self.more:
      self.more+=80;self.room_at=0
-    self.offset=max(0,self.offset+d);self.sel=None;self.drag=False
+    self.offset=max(0,self.offset+d)
   @bind('<vt100-mouse-event>')
   def vtmouse(e):
    d=getattr(e,'data','') or ''
@@ -737,7 +739,7 @@ class UI:
     else:
      if self.group and d3>0 and self.more<1000 and len(self.feed)>=self.more:
       self.more+=80;self.room_at=0
-     self.offset=max(0,self.offset+d3);self.sel=None;self.drag=False
+     self.offset=max(0,self.offset+d3)
     return
    if code&3==2 and final=='M':
     text=self.sel_text()
@@ -748,7 +750,7 @@ class UI:
    if code&3!=0:return
    row=y-2;col=x-1
    if row<0 or not self.vtexts:return
-   row=min(row,len(self.vtexts)-1)
+   row=getattr(self,'view_start',0)+min(row,len(self.vtexts)-1)
    if final=='M' and not code&32:
     self.sel=None;self.sel_start=(row,col);self.drag=True
    elif final=='M' and code&32 and self.drag:
@@ -767,9 +769,9 @@ class UI:
    else:
     if self.group and d>0 and self.more<1000 and len(self.feed)>=self.more:
      self.more+=80;self.room_at=0
-    self.offset=max(0,self.offset+d);self.sel=None;self.drag=False
+    self.offset=max(0,self.offset+d)
   @bind('c-end')
-  def end(e):self.offset=0;self.sel=None;self.drag=False
+  def end(e):self.offset=0
   @bind('escape')
   def back(e):
    if self.sel:self.sel=None;self.drag=False;return
