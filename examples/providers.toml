@@ -1,0 +1,13 @@
+# Demo providers: two CLI-template members that just echo the prompt.
+
+[provider.echo]
+label = "Echo"
+command = ["echo", "ECHO:", "{prompt}"]
+models = ["echo-1"]
+caps = { cloud = false, tools = false, session = false }
+
+[provider.echo2]
+label = "Echo 2"
+command = ["cat"]
+models = ["echo-2"]
+caps = { cloud = false }

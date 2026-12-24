@@ -4,9 +4,9 @@ from pathlib import Path
 from contextlib import contextmanager
 from datetime import datetime,timezone
 os.umask(0o077)
-root=Path(__file__).resolve().parent
-sys.path.insert(0,str(root))
+sys.path.insert(0,str(Path(__file__).resolve().parent))
 import handoff as h
+root=h.base
 def stamp():return datetime.now(timezone.utc).isoformat(timespec='seconds')
 def fingerprint(s):return hashlib.sha256(s.lower().encode()).hexdigest()
 def valid(s):return isinstance(s,str) and bool(re.fullmatch('[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}',s))

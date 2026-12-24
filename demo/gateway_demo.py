@@ -10,6 +10,7 @@ in the room.
 import json
 import os
 import subprocess
+import select
 import sys
 import tempfile
 import time
@@ -31,13 +32,18 @@ gw = subprocess.Popen(
     stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env,
 )
 try:
-    time.sleep(0.8)
-    assert "extbot" in room.member_names()
+    deadline = time.monotonic() + 8
+    while "extbot" not in room.member_names():
+        if gw.poll() is not None or time.monotonic() >= deadline:
+            raise RuntimeError("gateway did not register")
+        time.sleep(0.05)
     target, body = room.parse("@extbot hello external ai")
     assert target == "extbot", target
     room.post("user", body, target, "main")
     print("posted  :", body)
 
+    if not select.select([gw.stdout], [], [], 8)[0]:
+        raise TimeoutError("gateway did not deliver the message")
     line = gw.stdout.readline()
     print("gateway :", line.strip())
     msg = json.loads(line)
@@ -45,7 +51,9 @@ try:
 
     gw.stdin.write(json.dumps({"type": "reply", "id": msg["id"], "text": "hi from extbot"}) + "\n")
     gw.stdin.flush()
-    time.sleep(0.5)
+    gw.stdin.close()
+    if gw.wait(timeout=8):
+        raise RuntimeError('gateway failed')
 
     snap = room.snapshot(0, 10, "main")
     for m in snap["messages"]:
@@ -54,4 +62,7 @@ try:
     print("OK: external AI joined the room via stdio gateway")
 finally:
     gw.stdin.close()
-    gw.terminate()
+    if gw.poll() is None:
+        gw.terminate()
+        gw.wait(timeout=5)
+    gw.stdout.close()

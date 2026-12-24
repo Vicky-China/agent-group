@@ -2,7 +2,7 @@
 from pathlib import Path
 import tempfile,os,json
 import duty
-path=Path(__file__).resolve().with_name('leader.json')
+path=duty.root/'leader.json'
 labels={'codex':'codex','superagent':'SuperAgent','qoder':'Qoder','ollama':'Ollama'}
 def selected():
  try:key=json.loads(path.read_text())['leader']

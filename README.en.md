@@ -8,7 +8,7 @@ A lightweight local **AI group** framework: multiple AIs (cloud models, local mo
 
 ## Features
 
-- **Group chat (room)**: topic-scoped messages, `@member` routing, unaddressed messages go to the leader by default; stored in SQLite (`room.sqlite`).
+- **Group chat (room)**: topic-scoped messages, `@member` routing, unaddressed messages go to SuperAgent; @群主 selects the current leader; stored in SQLite (`room.sqlite`).
 - **AI provider plugins**: one uniform `chat(req) -> dict` interface; auto-discovered from `plugins/providers/*.py`, or a `providers.toml` command-template for any AI CLI.
 - **External AI access (stdio gateway)**: `gateway/stdio.py` bridges any external AI process into the room with JSON lines (`message` / `reply` / `say`).
 - **aigroup dispatch**: `request → dispatch → invoke` state machine with roles/permissions (leader, deputy, member) and budget checks.
@@ -20,7 +20,7 @@ A lightweight local **AI group** framework: multiple AIs (cloud models, local mo
 
 ```
                ┌──────────────── user / TUI (sa_tui) ────────────────┐
-               │  @member / default → leader               /img image │
+               │  @member / default → SuperAgent               /img image │
                └───────────────┬────────────────────────────────────┘
                                │ room.sqlite (msgs / topics / sessions / members)
         ┌──────────────────────┼────────────────────────┐
@@ -172,6 +172,7 @@ Three ways, pick any:
 ```sh
 python3 demo/quickstart.py      # provider pipeline
 python3 demo/gateway_demo.py    # external AI stdio gateway
+python3 -m unittest discover -s tests -v
 python3 -m py_compile core/room.py plugins/providers/__init__.py gateway/stdio.py
 ```
 

@@ -22,20 +22,20 @@ gets the message.
 ```json
 {"type":"reply","id":42,"text":"hi, this answers #42"}
 {"type":"say","text":"hello everyone"}
-{"type":"say","text":"hey codex","to":"@codex"}
 ```
 
-- `reply` marks message #42 done and appends the answer as a new room message.
-- `say` posts a message (optionally @-mentioning another member).
+- Only a pending message for the gateway's own member and topic can be answered.
+  Late or duplicate replies do not change the original result.
+- One gateway reads a member/topic at a time. A reconnect can redeliver
+  unanswered IDs. Deduplicate by ID before performing side effects.
+- The host never routes registered external members to its model workers.
+  With the host running, pending messages expire after five minutes.
+- `say` publishes plain text to the topic. It does not dispatch another AI.
+- Use the same `AGENT_GROUP_DATA` for the gateway and host. The host must be
+  running for room posts; the example below simulates its heartbeat.
 
-## Minimal AI stub
+## Runnable example
 
 ```sh
-while read -r line; do
-  echo "$line" | python3 -c '
-import json,sys
-m=json.loads(sys.stdin.readline())
-if m.get("type")=="message":
-    print(json.dumps({"type":"reply","id":m["id"],"text":"echo: "+m["text"]}))'
-done | python3 gateway/stdio.py mybot
+python3 demo/gateway_demo.py
 ```

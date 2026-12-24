@@ -8,7 +8,7 @@
 
 ## 特性
 
-- **群聊（room）**：话题（topic）隔离的群消息，`@成员` 点名路由，未点名默认群主回复；消息落 SQLite（`room.sqlite`）。
+- **群聊（room）**：话题（topic）隔离的群消息，`@成员` 点名路由，未点名默认 SuperAgent 回复，@群主 跟随当前设置；消息落 SQLite（`room.sqlite`）。
 - **AI 接入（provider 插件）**：统一一个 `chat(req) -> dict` 接口；`plugins/providers/*.py` 自动发现，或 `providers.toml` 用命令行模板接入任意 AI CLI。
 - **外部 AI 接入（stdio 网关）**：`gateway/stdio.py` 用 JSON lines 把任意外部 AI 进程接进群聊（`message` / `reply` / `say`）。
 - **aigroup 调度**：`request → dispatch → invoke` 状态机，角色/权限（群主、副群主、成员）与预算校验。
@@ -20,7 +20,7 @@
 
 ```
                ┌──────────────── 用户 / TUI(sa_tui) ────────────────┐
-               │   @成员 / 不点名 → 默认群主              /img 图片   │
+               │   @成员 / 不点名 → SuperAgent              /img 图片   │
                └───────────────┬───────────────────────────────────┘
                                │ room.sqlite (msgs / topics / sessions / members)
         ┌──────────────────────┼───────────────────────┐
@@ -171,6 +171,7 @@ OK: external AI joined the room via stdio gateway
 ```sh
 python3 demo/quickstart.py      # provider 链路
 python3 demo/gateway_demo.py    # 外部 AI stdio 网关
+python3 -m unittest discover -s tests -v
 python3 -m py_compile core/room.py plugins/providers/__init__.py gateway/stdio.py
 ```
 

@@ -4,4 +4,5 @@ __pycache__/
 *.log
 *.bak*
 providers.toml
+!examples/providers.toml
 HANDOFF.md

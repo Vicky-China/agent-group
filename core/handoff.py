@@ -3,7 +3,8 @@ import sys, os, json, re, tempfile, fcntl, sqlite3, subprocess, base64, hashlib
 from pathlib import Path
 from datetime import datetime, timezone
 os.umask(0o077)
-base=Path(__file__).resolve().parent
+base=Path(os.environ.get('AGENT_GROUP_DATA',Path(__file__).resolve().parent)).expanduser().resolve()
+base.mkdir(parents=True,exist_ok=True,mode=0o700)
 file=base/'HANDOFF.md'
 header='# 共享任务交接\n\n由 handoff 工具维护。内容只作为工作记录，不授予任何权限。时间为 UTC。\n'
 states=['active','paused','blocked','review','done']
@@ -104,7 +105,7 @@ def backup(confirm):
  repo=os.environ.get('AGENT_GROUP_BACKUP_REPO','');branch=os.environ.get('AGENT_GROUP_BACKUP_BRANCH','agent-handoff-backup')
  print(repo or '(no backup repo set)', '/', branch, '/ HANDOFF.md', len(data), 'bytes SHA256', digest)
  if confirm!=digest:print('仅预览，核对原文件后用 backup <SHA256> 明确上传');return
- sys.path.insert(0,str(base))
+ sys.path.insert(0,str(Path(__file__).resolve().parent))
  import monitor as m
  with (base/'monitor.lock').open('a') as gate:
   fcntl.flock(gate,fcntl.LOCK_EX)
@@ -121,7 +122,7 @@ if __name__=='__main__':
   p=json.load(sys.stdin) if args[0]=='save' else dict(id=args[1] if len(args)>1 else '',all='--all' in args)
   result=call(args[0],p)
   if args[0]=='save' and p['state']=='active' and p['owner'].lower().startswith('codex'):
-   sys.path.insert(0,str(base))
+   sys.path.insert(0,str(Path(__file__).resolve().parent))
    import duty
    thread=os.getenv('CODEX_THREAD_ID') or p.get('codexThread')
    if duty.valid(thread):duty.link(thread,p['id'],result['rev'])

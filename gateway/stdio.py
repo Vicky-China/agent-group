@@ -1,94 +1,108 @@
 #!/usr/bin/env python3
-"""stdio JSON-lines gateway: let any external AI process join the group chat.
-
-Usage:  python3 gateway/stdio.py <member-name> [topic]
-
-Protocol (one JSON object per line, UTF-8, newline delimited):
-
-framework -> AI
-    {"type":"message","id":42,"topic":"main","from":"user","text":"..."}
-
-AI -> framework
-    {"type":"reply","id":42,"text":"..."}          # answer a routed message
-    {"type":"say","text":"hello"}                  # post to the room
-    {"type":"say","text":"hi","to":"@codex"}       # @mention someone
-
-The gateway keeps polling the room database (core/room.py) for messages
-addressed to <member-name> and writes replies back through the same store.
-"""
+"""JSON-lines transport for one external member in one topic (see docs/GATEWAY_STDIO.md)."""
+import fcntl
+import hashlib
 import json
+import sqlite3
 import sys
 import threading
 import time
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "core"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "core"))
 import room  # noqa: E402
 
 
-def main():
-    if len(sys.argv) < 2:
-        print("usage: stdio.py <member-name> [topic]", file=sys.stderr)
-        return 2
-    name = sys.argv[1]
-    topic = sys.argv[2] if len(sys.argv) > 2 else "main"
-    room.initialize()
-    room.register_member(name, name)
-    out = sys.stdout
-    lock = threading.Lock()
-    stop = threading.Event()
-    seen = 0
+def pending(name, topic, after):
+    # Filter before limiting: unrelated traffic must not advance our cursor.
+    with room.connect() as db:
+        return db.execute(
+            """SELECT id, author, body FROM msgs
+               WHERE target=? AND topic=? AND state='pending' AND id>?
+               ORDER BY id LIMIT 50""",
+            (name, topic, after),
+        ).fetchall()
 
-    def emit(obj):
-        with lock:
-            out.write(json.dumps(obj, ensure_ascii=False) + "\n")
-            out.flush()
+
+def reply(name, topic, mid, text):
+    if type(mid) is not int or not 0 < mid < 2**63:
+        return False
+    room.handoff.check(text, 24000)
+    now = time.time()
+    with room.connect() as db:
+        # A reply can only finish a pending request for this member and topic.
+        changed = db.execute(
+            """UPDATE msgs SET state='done', elapsed=?-coalesce(started,ts)
+               WHERE id=? AND topic=? AND target=? AND state='pending'""",
+            (now, mid, topic, name),
+        )
+        if not changed.rowcount:
+            return False
+        db.execute(
+            """INSERT INTO msgs(topic,ts,author,target,body,state,parent)
+               VALUES(?,?,?,'user',?,'done',?)""",
+            (topic, now, name, text, mid),
+        )
+        return True
+
+
+def serve(name, topic):
+    stop = threading.Event()
 
     def poll():
-        nonlocal seen
+        seen = 0
         while not stop.is_set():
             try:
-                snap = room.snapshot(seen, 50, topic)
-                for m in snap["messages"]:
-                    seen = max(seen, m["id"])
-                    if m["target"] == name and m["state"] == "pending":
-                        emit({
-                            "type": "message",
-                            "id": m["id"],
-                            "topic": topic,
-                            "from": m["author"],
-                            "text": m["body"],
-                        })
-            except Exception:
-                pass
-            time.sleep(0.3)
+                for row in pending(name, topic, seen):
+                    obj = dict(type="message", id=row["id"], topic=topic, text=row["body"])
+                    obj["from"] = row["author"]
+                    print(json.dumps(obj, ensure_ascii=False), flush=True)
+                    seen = row["id"]
+            except sqlite3.OperationalError as exc:
+                print(f"gateway poll: {exc}", file=sys.stderr)
+            except BrokenPipeError:
+                stop.set()
+                return
+            stop.wait(0.3)
 
-    threading.Thread(target=poll, daemon=True).start()
-    for line in sys.stdin:
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            msg = json.loads(line)
-        except Exception:
-            continue
-        kind = msg.get("type")
-        if kind == "reply":
-            rid = int(msg.get("id", 0))
-            text = str(msg.get("text", ""))
-            with room.connect() as c:
-                row = c.execute("select * from msgs where id=?", (rid,)).fetchone()
-                if row is not None:
-                    c.execute("update msgs set state='done',elapsed=?-started where id=?",
-                              (time.time(), rid))
-                    c.execute("insert into msgs(topic,ts,author,target,body,state,parent) values(?,?,?,?,?,?,?)",
-                              (row["topic"], time.time(), name, "user", text, "done", rid))
-        elif kind == "say":
-            text = str(msg.get("text", ""))
-            room.post(name, text, "", topic)
-    stop.set()
+    thread = threading.Thread(target=poll, daemon=True)
+    thread.start()
+    try:
+        for line in sys.stdin:
+            try:
+                msg = json.loads(line)
+                if not isinstance(msg, dict):
+                    continue
+                if msg.get("type") == "reply":
+                    reply(name, topic, msg.get("id"), msg.get("text"))
+                elif msg.get("type") == "say":
+                    room.post(name, msg.get("text"), "", topic)
+            except (ValueError, sqlite3.Error) as exc:
+                print(f"gateway input: {exc}", file=sys.stderr)
+    finally:
+        stop.set()
+        thread.join(timeout=1)
+
+
+def main():
+    if len(sys.argv) not in (2, 3):
+        print("usage: stdio.py <member-name> [topic]", file=sys.stderr)
+        return 2
+    room.initialize()
+    name = sys.argv[1]
+    topic = room.select_topic(sys.argv[2] if len(sys.argv) == 3 else "main")["id"]
+    # Only one live reader per lane. Reconnects can replay unfinished IDs.
+    key = hashlib.sha256(json.dumps([topic, name]).encode()).hexdigest()
+    with (room.root / f"gateway-{key}.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        room.register_member(name, name)
+        serve(name, topic)
 
 
 if __name__ == "__main__":
-    sys.exit(main() or 0)
+    try:
+        sys.exit(main() or 0)
+    except BlockingIOError:
+        sys.exit("gateway already running for this member and topic")
+    except ValueError as exc:
+        sys.exit(str(exc))

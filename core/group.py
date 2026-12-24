@@ -1,13 +1,17 @@
 import os,sys,json,sqlite3,time,tempfile,subprocess,urllib.request,uuid,re,hashlib
 from datetime import datetime,timezone
 from pathlib import Path
-from compression import zstd
+try:
+ from compression import zstd
+except ImportError:  # Python < 3.14: keep the rest of the framework usable.
+ zstd=None
+ZSTD_ERRORS=(OSError,EOFError,zstd.ZstdError) if zstd else (OSError,EOFError)
 os.umask(0o077)
-root=Path(__file__).resolve().parent
-sys.path.insert(0,str(root))
+sys.path.insert(0,str(Path(__file__).resolve().parent))
 import handoff as h
+root=h.base
 import duty,lead
-win=Path(os.environ.get('AGENT_GROUP_WIN_HOME', str(home if False else Path.home())))
+win=Path(os.environ.get('AGENT_GROUP_WIN_HOME', str(Path.home())))
 home=Path.home()
 members={'codex-win':'群主','codex-wsl':'群主','dsh-wsl':'核心执行成员','dsh-wsl-tui':'核心执行成员','dsh-win':'群成员','dsh-win-tui':'群成员','harness-win':'群成员','harness-win-web':'群成员','dsh-wsl-web':'群成员','superagent':'副群主','qoder':'群成员','ollama':'群成员'}
 CODEX={'codex-win','codex-wsl'}
@@ -38,6 +42,8 @@ def metrics():
    tokens=0;week=0;count=0;credits={};windows={};byModel={}
    for f in (path/folder).glob(pat):
     try:
+     if kind=='dsh' and zstd is None:
+      bad+=1;continue
      st=f.stat()
      if st.st_mtime<cut or f.is_symlink():continue
      key=hashlib.sha256(str(f).encode()).hexdigest();stamp=str(st.st_mtime_ns)+'-'+str(st.st_size)
@@ -78,7 +84,7 @@ def metrics():
       elif what=='credits':credits[meta]=n
       elif what=='window' and meta[1]>now and ts>windows.get(str(meta[0]),{}).get('sample',0):
        windows[str(meta[0])]=dict(usedPercent=n,resets=meta[1],sample=ts)
-    except (OSError,EOFError,zstd.ZstdError):bad+=1
+    except ZSTD_ERRORS:bad+=1
    if kind=='qoder':
     extra=list(c.execute('select credits from charges where ts>=?',(cut,)))
     total['qoder']=dict(weeklyPlanCredits=300,groupCredits7d=round(sum(x[0] for x in extra),5),recordedBillableCredits7d=round(sum(credits.values())+sum(x[0] for x in extra),4),requests=len(credits)+len(extra),remaining=None)

@@ -4,10 +4,10 @@ from pathlib import Path
 from contextlib import contextmanager
 from datetime import datetime
 os.umask(0o077)
-root=Path(os.environ.get('AGENT_GROUP_DATA', str(Path(__file__).resolve().parent)))
 home=Path.home()
-sys.path.insert(0,str(root))
+sys.path.insert(0,str(Path(__file__).resolve().parent))
 import handoff,lead
+root=handoff.base
 names={'user':'你','superagent':'SuperAgent','codex':'codex','qoder':'Qoder','ollama':'Ollama','codex-win':'codex · Windows','codex-wsl':'codex · WSL','dsh-wsl':'WSL DSH','dsh-wsl-tui':'WSL TUI','dsh-win':'Windows DSH','dsh-win-tui':'Windows TUI','harness-win':'Harness','harness-win-web':'Harness Web','dsh-wsl-web':'WSL Web'}
 targets=[('codex','共享群上下文','codex'),('SuperAgent','默认回复','superagent'),('Qoder','Qwen3.8-Flash','qoder'),('Ollama','本机 · Qwen3 8B','ollama')]
 EXEC='　【角色】你是执行成员。群主/SuperAgent 是经理：框架设计、方向锚定与选择由它决定；你只按分配的具体任务执行，不自行改方向、不越权、不转派。'
@@ -26,6 +26,7 @@ for _m in QMODELS:
  alias['qoder:'+_m.lower()]='qoder:'+_m;names['qoder:'+_m]='Qoder · '+_m
 for _m in _codex_models():
  alias['codex:'+_m.lower()]='codex:'+_m;names['codex:'+_m]='codex · '+_m
+RESERVED=set(alias)|set(names)|{'user','system'}
 _prov_cache={'at':0.0,'obj':None}
 def providers():
  import importlib.util
@@ -50,13 +51,39 @@ def register_providers():
    alias.setdefault(r['name'].lower(),r['name'])
    names.setdefault(r['name'],r['label'] or r['name'])
 def register_member(name,label=''):
+ if not re.fullmatch(r'[\w.-]{1,64}',name):
+  raise ValueError('成员名只能包含字母、数字、点、短横线和下划线')
+ if name.lower() in RESERVED or any(n.lower()==name.lower() for n in provider_names()):
+  raise ValueError('成员名已由内置成员或 provider 使用')
  with connect() as c:
+  c.execute('begin immediate')
+  if any(n[0]!=name and n[0].lower()==name.lower() for n in c.execute('select name from members')):
+   raise ValueError('成员名大小写冲突')
   c.execute('insert or replace into members(name,label) values(?,?)',(name,label or name))
  alias.setdefault(name.lower(),name);names.setdefault(name,label or name)
 def member_names():
  try:
   with connect() as c:return {r['name'] for r in c.execute('select name from members')}
  except Exception:return set()
+def provider_target(tag):
+ # Split once: model IDs may contain colons and are case-sensitive.
+ base,sep,model=tag.partition(':')
+ if not sep or not model:return None
+ pr=providers()
+ if not pr:return None
+ for name,plugin in pr.discover().items():
+  if name.lower()!=base.lower():continue
+  catalog=getattr(plugin,'MODELS',None)
+  if catalog is None and callable(getattr(plugin,'models',None)):
+   catalog=plugin.models()
+  if catalog:
+   if model not in catalog:
+    matches=[x for x in catalog if x.lower()==model.lower()]
+    if len(matches)!=1:raise ValueError('该 provider 未声明此模型')
+    model=matches[0]
+  return name+':'+model
+ return None
+
 def provider_chat(r,k):
  pr=providers()
  base,_,mdl=k.partition(':')
@@ -73,15 +100,15 @@ def parse(text):
   m=re.match(r'^[@＠]([^ \t\r\n，,：]+)[\s，,：]*(.*)$',text,re.S)
   if not m:raise ValueError('未识别成员，输入 @ 选择。一次只点名一位。')
   tag=m[1].lower();rest=m[2]
-  if tag in alias:
+  custom=provider_target(m[1]) if ':' in tag else None
+  if custom:target=custom
+  elif tag in alias:
    target=lead.current() if tag=='群主' else alias[tag]
   elif ':' in tag:
-   base,_,mdl=tag.partition(':')
-   if (base+':'+mdl) in alias:target=alias[base+':'+mdl]
-   elif base in ('qoder','codex') and mdl:target=alias[base];rest=':'+mdl+' '+rest
-   else:raise ValueError('未识别成员或模型，输入 @ 选择。')
-  elif tag in member_names():target=tag
-  else:raise ValueError('未识别成员，输入 @ 选择。一次只点名一位。')
+   raise ValueError('未识别成员或模型，输入 @ 选择。')
+  else:
+   target=next((n for n in member_names() if n.lower()==tag),None)
+   if not target:raise ValueError('未识别成员，输入 @ 选择。一次只点名一位。')
   text=rest.strip()
   if text.startswith(('@','＠')):raise ValueError('每条消息请只点名一位成员')
  handoff.check(text,4000)
@@ -225,12 +252,20 @@ def live(c):
  return bool(r and time.time()-r[0]<9)
 def post(who,body,target='',topic='main'):
  handoff.check(body,4000)
+ # Never run plugin discovery / a model-list command under the writer lock.
+ if who=='user' and ':' in target:
+  custom=provider_target(target)
+  if custom:target=custom
+  elif target not in alias.values():
+   raise ValueError('无效模型')
  with connect() as c:
   c.execute('begin immediate')
   if not c.execute('select 1 from topics where id=?',(topic,)).fetchone():raise ValueError('会话不存在')
   if not live(c):raise ValueError('SuperAgent 群聊转发未就绪，请检查服务。')
   if who=='user':
-   if target not in alias.values() and target not in member_names():raise ValueError('无效成员')
+   if ':' not in target and target not in alias.values() and not c.execute(
+       'select 1 from members where name=?',(target,)).fetchone():
+    raise ValueError('无效成员')
    if c.execute("select count(*) from msgs where state in ('pending','running')").fetchone()[0]>=8:raise ValueError('队列已满，请稍候')
   elif target:raise ValueError('AI 发言不自动触发推理')
   return c.execute('insert into msgs(topic,ts,author,target,body,state) values(?,?,?,?,?,?)',(topic,time.time(),who,target,body,'pending' if who=='user' else 'posted')).lastrowid
@@ -312,17 +347,22 @@ def respond(g,r):
   cli['wait'](a,rid,180,lambda state,body:answers.append((state,body)))
   if answers[-1][0]!='completed':raise ValueError('主会话本轮未完成，使用 /status 核对。')
   return answers[-1][1] or '本轮已结束，未返回文本。'
- out=provider_chat(r,k)
- if out is not None:return out
  raise ValueError('未知路由')
 def finish(r,reply,state):
  with connect() as c:
   c.execute("update msgs set state=?,elapsed=?-started where id=?",(state,time.time(),r['id']))
   c.execute("insert into msgs(topic,ts,author,target,body,state,parent) values(?,?,?,?,?,?,?)",(r['topic'],time.time(),r['target'] if state=='done' else 'system','user',reply,state,r['id']))
+def ready_lanes(c):
+ # Registered stdio members own their queues, even between reconnects.
+ return c.execute("""select distinct target from msgs where state='pending'
+   and not exists(select 1 from members where name=msgs.target)""").fetchall()
+
 def pump(g,lane):
  while True:
   with connect() as c:
    c.execute('begin immediate')
+   # Recheck ownership in the same transaction that claims the message.
+   if c.execute('select 1 from members where name=?',(lane,)).fetchone():return
    r=c.execute("select * from msgs where state='pending' and target=? order by id limit 1",(lane,)).fetchone()
    if not r:return
    if time.time()-r['ts']>300:
@@ -369,7 +409,8 @@ def host(g):
     with connect() as c:
      c.execute('insert or replace into heartbeat values(1,?)',(time.time(),))
      if time.time()-last>3:sync_tasks(g,c);last=time.time()
-     ready=c.execute("select distinct target from msgs where state='pending'").fetchall()
+     c.execute("update msgs set state='expired' where state='pending' and ts<? and target in (select name from members)",(time.time()-300,))
+     ready=ready_lanes(c)
     for (lane,) in ready:
      if lane not in workers or not workers[lane].is_alive():
       workers[lane]=threading.Thread(target=pump,args=(g,lane),daemon=True);workers[lane].start()

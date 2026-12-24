@@ -1,0 +1,103 @@
+"""Offline regression tests for a clean checkout, with an isolated room."""
+import os
+from pathlib import Path
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "core"))
+sys.path.insert(0, str(REPO))
+
+
+def setUpModule():
+    global room, stdio
+    tmp = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(tmp.cleanup)
+    env = patch.dict(os.environ, {
+        "HOME": tmp.name,
+        "AGENT_GROUP_DATA": str(Path(tmp.name) / "data"),
+        "AGENT_GROUP_PROVIDERS": str(REPO / "examples/providers.toml"),
+    })
+    env.start()
+    unittest.addModuleCleanup(env.stop)
+    import room
+    from gateway import stdio
+    room.initialize()
+
+
+class Routing(unittest.TestCase):
+    def setUp(self):
+        with room.connect() as db:
+            db.execute("delete from msgs")
+            db.execute("insert or replace into heartbeat values(1,?)", (time.time(),))
+
+    def test_data_is_isolated(self):
+        import group
+        self.assertEqual(room.root, Path(os.environ["AGENT_GROUP_DATA"]))
+        self.assertEqual(group.root, room.root)
+        self.assertEqual(room.handoff.base, room.root)
+        self.assertEqual(room.lead.path.parent, room.root)
+        self.assertEqual(room.lead.duty.root, room.root)
+
+    def test_default_and_explicit_leader(self):
+        with patch.object(room.lead, "current", return_value="qoder"):
+            self.assertEqual(room.parse("hello"), ("superagent", "hello"))
+            self.assertEqual(room.parse("@群主 hello"), ("qoder", "hello"))
+
+    def test_named_provider_models(self):
+        for mention, target in [("@echo:echo-1", "echo:echo-1"),
+                                ("＠Ollama:QWEN3:8B", "ollama:qwen3:8b")]:
+            with self.subTest(mention=mention):
+                parsed, body = room.parse(mention + " hello")
+                self.assertEqual((parsed, body), (target, "hello"))
+                room.post("user", body, parsed)
+        for target in ("echo:missing", "echo:", "unknown:foo", "qoder:not-a-model", "codex:not-a-model"):
+            with self.assertRaises(ValueError):
+                room.parse("@" + target + " hello")
+            with self.assertRaises(ValueError):
+                room.post("user", "hello", target)
+
+    def test_model_id_reaches_cli_unchanged(self):
+        config = room.root / "mock.toml"
+        config.write_text('[provider.TestAI]\nmodels=["Lab:Small"]\n'
+                          'command=["echo","{model}"]\n', encoding="utf-8")
+        with patch.dict(os.environ, AGENT_GROUP_PROVIDERS=str(config)):
+            target, body = room.parse("@testai:lab:small hello")
+            self.assertEqual(target, "TestAI:Lab:Small")
+            room.post("user", body, target)
+            room.pump(None, target)
+            self.assertEqual(room.snapshot()["messages"][-1]["body"], "Lab:Small")
+
+    def test_external_member_owns_lane_and_reply(self):
+        room.register_member("extbot")
+        target, text = room.parse("@extbot hello")
+        mid = room.post("user", text, target)
+        room.post("user", "another", "echo")
+        with room.connect() as db:
+            self.assertEqual([x[0] for x in room.ready_lanes(db)], ["echo"])
+        # A worker scheduled before registration must still yield to stdio.
+        room.pump(None, target)
+        self.assertEqual([r["id"] for r in stdio.pending(target, "main", 0)], [mid])
+        self.assertFalse(stdio.reply("other", "main", mid, "wrong"))
+        self.assertFalse(stdio.reply(target, "other", mid, "wrong"))
+        self.assertTrue(stdio.reply(target, "main", mid, "correct"))
+        self.assertFalse(stdio.reply(target, "main", mid, "duplicate"))
+        rows = room.snapshot()["messages"]
+        self.assertEqual([m["body"] for m in rows if m["parent"] == mid], ["correct"])
+        self.assertEqual(rows[0]["state"], "done")
+        self.assertIsNotNone(rows[0]["elapsed"])
+
+    def test_external_messages_survive_busy_topic(self):
+        room.register_member("slowBot")
+        mid = room.post("user", "first", "slowBot")
+        for _ in range(55):
+            room.post("another", "noise")
+        self.assertEqual([r["id"] for r in stdio.pending("slowBot", "main", 0)], [mid])
+
+    def test_gateway_cannot_shadow_builtin_or_provider(self):
+        for name in ("codex", "Echo", "ollama", "system"):
+            with self.assertRaises(ValueError):
+                room.register_member(name)
