@@ -336,7 +336,10 @@ def respond(g,r):
    sid=native(r)
    if not sid:
     activity(r,'SuperAgent · 建立独立 DSH 会话')
-    sid=a.rpc('create',cwd=str(folder(r['topic'])))['sessionId']
+    kw={'cwd':str(folder(r['topic']))}
+    preset=os.environ.get('AGENT_GROUP_PRESET','dsh-superagent-router')
+    if preset:kw['agentPreset']=preset
+    sid=a.rpc('create',**kw)['sessionId']
     native(r,sid)
    a.sid=sid
   model=(a.api('models').get('default') or {}).get('model','SuperAgent')
