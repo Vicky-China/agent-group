@@ -178,10 +178,10 @@ CONTEXT_CHARS=6000
 def public_context(topic,before=None):
  floor=int((root/'room-start').read_text()) if (root/'room-start').exists() else 0
  with connect() as c:
-  records=c.execute("""select id,author,target,body,parent,state,topic from msgs
-     where id>? and id<? and author!='system'
+  records=c.execute("""select id,author,target,body,parent,state from msgs
+     where topic=? and id>? and id<? and author!='system'
      and (state in ('posted','done') or (author='user' and state in ('pending','running')))
-     order by id desc limit ?""",(floor,before if before is not None else 2**63-1,CONTEXT_ROWS)).fetchall()
+     order by id desc limit ?""",(topic,floor,before if before is not None else 2**63-1,CONTEXT_ROWS)).fetchall()
  rows=[];remaining=CONTEXT_CHARS
  for m in records:
   body=m['body']
@@ -195,7 +195,6 @@ def public_context(topic,before=None):
   if len(body)>budget:
    body=body[:budget*2//3-20]+'\n[…中间省略…]\n'+body[-(budget//3):]
   row={'id':m['id'],'from':m['author'],'text':body}
-  if m['topic']!=topic:row['topic']=m['topic']
   if m['target']:row['to']=m['target']
   if m['parent']:row['reply_to']=m['parent']
   if m['state'] in ('pending','running'):row['pending']=True
