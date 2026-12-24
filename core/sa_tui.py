@@ -2,7 +2,7 @@
 import os,sys,time,io,json,re,threading,queue,contextlib,datetime,math
 from pathlib import Path
 from prompt_toolkit import Application
-from prompt_toolkit.layout import Layout,HSplit,Window,Dimension
+from prompt_toolkit.layout import Layout,HSplit,VSplit,Window,Dimension
 from prompt_toolkit.layout.controls import FormattedTextControl
 from prompt_toolkit.layout.processors import AfterInput,ConditionalProcessor
 from prompt_toolkit.widgets import TextArea
@@ -127,7 +127,10 @@ class UI:
    return Window(FormattedTextControl(fn,show_cursor=False),height=height,wrap_lines=False,always_hide_cursor=True)
   self.body=pane(self.draw)
   self.menuwin=pane(self.commands,lambda:Dimension.exact(min(len(self.matches()),self.menu_limit)))
-  frame=HSplit([pane(self.top,1),self.body,self.menuwin,pane(self.rule,1),self.input,pane(self.bottom,1),pane(self.footer,1)])
+  self.edge_l=Window(FormattedTextControl(self.edge,show_cursor=False),width=1,wrap_lines=False,always_hide_cursor=True)
+  self.edge_r=Window(FormattedTextControl(self.edge,show_cursor=False),width=1,wrap_lines=False,always_hide_cursor=True)
+  inputrow=VSplit([self.edge_l,self.input,self.edge_r])
+  frame=HSplit([pane(self.top,1),self.body,self.menuwin,pane(self.rule,1),inputrow,pane(self.bottom,1),pane(self.footer,1)])
   self.keys()
   self.styles={n:palette(n) for n in THEME_ORDER}
   self.app=Application(layout=Layout(frame,focused_element=self.input),key_bindings=self.kb,full_screen=True,style=DynamicStyle(lambda:self.styles[self.theme]),
@@ -170,7 +173,7 @@ class UI:
   elif self.w>72:state=self.model+'    '+state
   if self.w>=92:state=(('群主 @'+self.lead.labels[self.leader]+' · 默认 SuperAgent') if self.group else self.load)+'    '+state
   return lines([[('tag',label),('banner',fit(left,max(1,self.w-width(label+state)))),('muted',state)]])
- def rule(self):
+ def rule_text(self):
   label=''
   if self.pending and not self.page and not self.group:
    spin='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[int(time.monotonic()*7)%10]
@@ -182,8 +185,19 @@ class UI:
    label=' '+spin+' '+self.room.names.get(x['target'],x['target'])+'  ·  '+('排队中' if x['state']=='pending' else '生成中')+'  ·  '+str(max(0,sec))+'s '
   elif self.offset and not self.page:label=' ↑ 向上浏览  ·  Ctrl+End 回到底部 '
   elif self.page:label=' Esc 返回对话 '
-  return lines([[('line','─'),('hot',clip(label,self.w-2)),('line','─'*max(0,self.w-width(label)-1))]])
- def bottom(self):return [('class:line','─'*self.w)]
+  return label
+ def rule(self):
+  label=self.rule_text();inner=max(0,self.w-2)
+  if label and inner>3:
+   lab=' '+clip(label,max(0,inner-3))+' '
+   rest=max(0,inner-1-width(lab))
+   return lines([[('line','╭─'),('hot',lab),('line','─'*rest+'╮')]])
+  return lines([[('line','╭'+'─'*inner+'╮')]])
+ def edge(self):
+  try:n=max(1,int(self.input.window.height().preferred))
+  except Exception:n=1
+  return lines([[('line','│')] for _ in range(n)])
+ def bottom(self):return [('class:line','╰'+'─'*max(0,self.w-2)+'╯')]
  def footer(self):
   if self.notice and time.monotonic()<self.expire:return [('class:hot',clip(' '+self.notice,self.w))]
   t=' ↑↓ 选择   Tab 补全   Enter 打开   Esc 收起' if self.matches() else ' / 命令   Alt+Enter 换行   PgUp/Dn 滚动   F1 帮助'
