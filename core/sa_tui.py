@@ -51,6 +51,13 @@ def clip(s,n):
  return out+'…'
 def fit(s,n):
  v=clip(s,n);return v+' '*max(0,n-width(v))
+def col_idx(s,c):
+ w=0;idx=0
+ for ch in s:
+  cw=width(ch)
+  if w+cw>c:break
+  w+=cw;idx+=1
+ return idx
 def wrap(s,n):
  n=max(4,n)
  for ln in s.expandtabs(4).split('\n'):
@@ -335,8 +342,8 @@ class UI:
    vi=i-base
    if vi<0 or vi>=len(self.vtexts):continue
    line=self.vtexts[vi]
-   a=c1 if i==r1 else 0
-   b=c2 if i==r2 else len(line)
+   a=col_idx(line,c1) if i==r1 else 0
+   b=col_idx(line,c2) if i==r2 else len(line)
    out.append(line[a:b])
   return '\n'.join(out).rstrip()
  def selview(self,rows):
@@ -347,9 +354,12 @@ class UI:
   for i,row in enumerate(rows):
    ai=base+i
    if ai<r1 or ai>r2:out.append(row);continue
+   full=''.join(t for _,t in row)
+   i1=col_idx(full,c1) if ai==r1 else 0
+   i2=col_idx(full,c2) if ai==r2 else len(full)
    segs=[];pos=0
    for st,t in row:
-    a=max(pos,c1 if ai==r1 else 0);b=min(pos+len(t),c2 if ai==r2 else 10**9)
+    a=max(pos,i1);b=min(pos+len(t),i2)
     if a>pos:segs.append((st,t[:a-pos]))
     if b>a:segs.append(('select',t[a-pos:b-pos]))
     if b<pos+len(t):segs.append((st,t[b-pos:]))
@@ -407,7 +417,7 @@ class UI:
  def draw(self):
   n=max(1,self.h-4-self.input.window.height().preferred-min(len(self.matches()),self.menu_limit))
   if self.page and self.detail is None:
-   rows=self.page_rows(n)
+   self.view_start=0;rows=self.page_rows(n)
   else:
    if self.detail is not None:rows=self.detail_rows()
    elif self.group:rows=self.room_rows()
