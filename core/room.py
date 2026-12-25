@@ -406,29 +406,32 @@ def finish(r,reply,state):
   c.execute("insert into msgs(topic,ts,author,target,body,state,parent) values(?,?,?,?,?,?,?)",(r['topic'],time.time(),r['target'] if state=='done' else 'system','user',reply,state,r['id']))
 def ready_lanes(c):
  # Registered stdio members own their queues, even between reconnects.
- return c.execute("""select distinct target from msgs where state='pending'
-   and not exists(select 1 from members where name=msgs.target)""").fetchall()
+ # One in-flight request per (lane, topic); different topics run in parallel.
+ return c.execute("""select distinct m.target,m.topic from msgs m where m.state='pending'
+   and not exists(select 1 from members where name=m.target)
+   and not exists(select 1 from msgs x where x.state='running' and x.topic=m.topic and x.target=m.target)""").fetchall()
 
 def pump(g,lane):
- while True:
-  with connect() as c:
-   c.execute('begin immediate')
-   # Recheck ownership in the same transaction that claims the message.
-   if c.execute('select 1 from members where name=?',(lane,)).fetchone():return
-   r=c.execute("select * from msgs where state='pending' and target=? order by id limit 1",(lane,)).fetchone()
-   if not r:return
-   if time.time()-r['ts']>300:
-    c.execute("update msgs set state='expired' where id=?",(r['id'],));continue
-   c.execute("update msgs set state='running',started=? where id=?",(time.time(),r['id']))
-  try:
-   answer=respond(g,r).strip()[:24000]
-   handoff.check(answer,24000)
-   finish(r,answer,'done')
-  except Exception as e:
-   label='请求未完成，未重发或切换模型。'
-   if isinstance(e,subprocess.TimeoutExpired):label='等待超时，未自动重发。'
-   if isinstance(e,ValueError) and str(e).startswith(('Codex ','主会话','疑似凭据','Qoder ')):label=str(e)
-   finish(r,label,'failed')
+ with connect() as c:
+  c.execute('begin immediate')
+  # Recheck ownership in the same transaction that claims the message.
+  if c.execute('select 1 from members where name=?',(lane,)).fetchone():return
+  r=c.execute("""select * from msgs m where m.state='pending' and m.target=?
+     and not exists(select 1 from msgs x where x.state='running' and x.topic=m.topic and x.target=m.target)
+     order by id limit 1""",(lane,)).fetchone()
+  if not r:return
+  if time.time()-r['ts']>300:
+   c.execute("update msgs set state='expired' where id=?",(r['id'],));return
+  c.execute("update msgs set state='running',started=? where id=?",(time.time(),r['id']))
+ try:
+  answer=respond(g,r).strip()[:24000]
+  handoff.check(answer,24000)
+  finish(r,answer,'done')
+ except Exception as e:
+  label='请求未完成，未重发或切换模型。'
+  if isinstance(e,subprocess.TimeoutExpired):label='等待超时，未自动重发。'
+  if isinstance(e,ValueError) and str(e).startswith(('Codex ','主会话','疑似凭据','Qoder ')):label=str(e)
+  finish(r,label,'failed')
 def sync_tasks(g,c):
  with g.db() as src:
   rows=src.execute("select id,sender,target,state,task,updated,topic from requests order by updated desc limit 40").fetchall()
@@ -464,8 +467,9 @@ def host(g):
      if time.time()-last_clean>60:prune_empty(600);last_clean=time.time()
      c.execute("update msgs set state='expired' where state='pending' and ts<? and target in (select name from members)",(time.time()-300,))
      ready=ready_lanes(c)
-    for (lane,) in ready:
-     if lane not in workers or not workers[lane].is_alive():
-      workers[lane]=threading.Thread(target=pump,args=(g,lane),daemon=True);workers[lane].start()
+    for lane,topic in ready:
+     k=(lane,topic)
+     if k not in workers or not workers[k].is_alive():
+      workers[k]=threading.Thread(target=pump,args=(g,lane),daemon=True);workers[k].start()
    except sqlite3.Error:pass
    time.sleep(.8)
