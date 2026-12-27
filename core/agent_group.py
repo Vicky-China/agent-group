@@ -11,7 +11,8 @@ import room
 class Runtime:
     """Use from one owner thread. Other threads may set the serve stop event."""
 
-    def __init__(self, backend=group, *, blocking=False):
+    def __init__(self, caller, *, backend=group, blocking=False):
+        self._caller = caller
         self.backend = backend
         self.blocking = blocking
         self._lock = None
@@ -21,6 +22,13 @@ class Runtime:
         if self._lock is not None:
             raise RuntimeError("Runtime already open")
         room.initialize()
+        if self._caller is not None:
+            if not isinstance(self._caller, str) or not self._caller or any(
+                char.isspace() or char in "@＠,，：" for char in self._caller
+            ):
+                raise ValueError("invalid caller")
+            target, _ = room.parse("@" + self._caller + " identity")
+            self._caller = target
         lock = (room.root / "room.lock").open("a")
         try:
             flags = fcntl.LOCK_EX | (0 if self.blocking else fcntl.LOCK_NB)
@@ -60,12 +68,26 @@ class Runtime:
 
     def send(self, text, *, topic="main"):
         self._require_open()
-        target, body = room.parse(text)
-        return room.post("user", body, target, topic)
+        if self._caller is None:
+            raise RuntimeError("A host-only runtime cannot send")
+        target, body = room.parse(text, self._caller)
+        return room.post("user", body, target, topic, leader=self._caller)
 
     def snapshot(self, *, topic="main", after=0, limit=80):
         self._require_open()
-        return room.snapshot(after, limit, topic)
+        return dict(room.snapshot(after, limit, topic), leader=self._caller)
+
+    def roster(self):
+        self._require_open()
+        from contextlib import closing
+        with closing(self.backend.db()) as db:
+            return self.backend.board(self._caller, db)
+
+    def report_quota(self, unit, remaining=None):
+        self._require_open()
+        if self._caller is None:
+            raise RuntimeError("Missing caller")
+        return self.backend.record_quota(self._caller, unit, remaining)
 
     def tick(self):
         """Refresh liveness and dispatch ready queues without waiting for replies."""

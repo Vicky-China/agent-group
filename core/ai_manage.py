@@ -12,18 +12,12 @@ def refresh():
  room.register_providers()
 def listing():
  managed=read()
- return [('接入 AI','用下列命令管理本机群成员。添加后输入 @名称 消息。'),
- ('/ai add','名称 WSL命令 [参数…] · 提示词默认走标准输入'),
- ('/ai api','名称 接口根地址 模型 [密钥环境变量名]'),
- ('/ai test','名称 · 发送一次固定测试，可能计费'),
- ('/ai remove','名称 · 仅移除通过此入口添加的成员'),
- ('示例','/ai api local http://127.0.0.1:11434/v1 qwen3:8b')]+[
- ('@'+k,managed.get(k,{}).get('kind','内置 / 插件')+'  '+managed.get(k,{}).get('model','')) for k in sorted(set(room.provider_names())|{'superagent','codex','ollama','qoder'})]
+ return [ ('@'+k,managed.get(k,{}).get('kind','内置 / 插件')+'  '+managed.get(k,{}).get('model','')) for k in sorted(set(room.provider_names())|{'superagent','codex','ollama','qoder'})]
 def run(args):
  room.initialize()
  if not args or args[0] in ('list','help','--help'):return listing()
  op=args[0]
- if len(args)<2:raise ValueError('缺少名称。运行 superagent ai list 查看说明。')
+ if len(args)<2:raise ValueError('缺少名称。')
  name=args[1].lstrip('@').lower();rest=args[2:]
  if not re.fullmatch(r'[\w.-]{1,48}',name):raise ValueError('名称只允许字母、数字、点、短横线和下划线')
  if op=='test':
@@ -56,8 +50,8 @@ def run(args):
     if key and not re.fullmatch('[A-Z_][A-Z0-9_]{0,79}',key):raise ValueError('只填写环境变量名，不填写密钥')
     if not re.fullmatch(r'[a-zA-Z0-9_./:-]{1,120}',model):raise ValueError('模型名格式不正确')
     data[name]=dict(kind='API',url=url.rstrip('/'),model=model,key=key)
-   else:raise ValueError('参数错误，运行 superagent ai list 查看用法')
+   else:raise ValueError('参数错误')
   with tempfile.NamedTemporaryFile('w',dir=root,delete=False) as tmp:json.dump(data,tmp,ensure_ascii=False)
   os.replace(tmp.name,config)
  refresh()
- return [('@'+name,'已移除' if op=='remove' else '已添加 · 用 /ai test '+name+' 测试')]
+ return [('@'+name,'已移除' if op=='remove' else '已添加')]

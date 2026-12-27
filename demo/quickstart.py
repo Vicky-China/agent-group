@@ -12,7 +12,8 @@ with tempfile.TemporaryDirectory(prefix="agent-group-demo-") as data:
     os.environ["AGENT_GROUP_PROVIDERS"] = str(repo / "examples/providers.toml")
     from agent_group import Runtime
 
-    with Runtime() as app:
+    with Runtime("echo") as app:
+        app.report_quota("local")
         topic = app.new_topic("Demo")
-        request = app.send("@echo hello from the agent-group demo", topic=topic)
+        request = app.send("hello from the agent-group demo", topic=topic)
         print("reply:", app.wait(request))

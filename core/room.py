@@ -6,14 +6,14 @@ from datetime import datetime
 os.umask(0o077)
 home=Path.home()
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-import handoff,lead
+import handoff
 root=handoff.base
 names={'user':'你','superagent':'SuperAgent','codex':'codex','qoder':'Qoder','ollama':'Ollama','codex-win':'codex · Windows','codex-wsl':'codex · WSL','dsh-wsl':'WSL DSH','dsh-wsl-tui':'WSL TUI','dsh-win':'Windows DSH','dsh-win-tui':'Windows TUI','harness-win':'Harness','harness-win-web':'Harness Web','dsh-wsl-web':'WSL Web'}
-targets=[('codex','共享群上下文','codex'),('SuperAgent','默认回复','superagent'),('Qoder','Qwen3.8-Flash','qoder'),('Ollama','本机 · Qwen3 8B','ollama')]
+targets=[('codex','共享群上下文','codex'),('SuperAgent','服务成员','superagent'),('Qoder','Qwen3.8-Flash','qoder'),('Ollama','本机 · Qwen3 8B','ollama')]
 BUILTIN_TARGETS=list(targets)
-EXEC='　【角色】你是执行成员。群主/SuperAgent 是经理：框架设计、方向锚定与选择由它决定；你只按分配的具体任务执行，不自行改方向、不越权、不转派。'
+EXEC='　【角色】你是执行成员。发起调用的模型是群主：框架设计、方向锚定与选择由它决定；你只按分配的具体任务执行，不自行改方向、不越权、不转派。'
 alias={n.lower():k for n,_,k in targets}
-alias.update({'codex':'codex','小灰':'codex','副群主':'superagent','群主':'codex','sa':'superagent'})
+alias.update({'codex':'codex','小灰':'codex','sa':'superagent'})
 QMODELS=['Qwen4-Max','Qwen3.8-Max','Qwen3.8-Flash','Step-5','DeepSeek-V4-Pro','DeepSeek-Flash','GLM-5.4','GLM-5.3','GLM-5.3-Flash','Kimi-K3.1-Pro','Kimi-K3.2-Flash','MiniMax-M4','MiniMax-M3.1-Flash','MiMo-V2.6-Pro']
 def _codex_models():
  try:
@@ -27,7 +27,7 @@ for _m in QMODELS:
  alias['qoder:'+_m.lower()]='qoder:'+_m;names['qoder:'+_m]='Qoder · '+_m
 for _m in _codex_models():
  alias['codex:'+_m.lower()]='codex:'+_m;names['codex:'+_m]='codex · '+_m
-RESERVED=set(alias)|set(names)|{'user','system'}
+RESERVED={'群主'}|set(alias)|set(names)|{'user','system'}
 _prov_cache={'at':0.0,'obj':None}
 def providers():
  import importlib.util
@@ -92,19 +92,23 @@ def provider_chat(r,k):
  out=pr.call(base,{'prompt':r['body'],'system':EXEC,'model':mdl or None,'session':native(r),'timeout':120,'cwd':str(folder(r['topic'])),'meta':{'topic':r['topic'],'sender':r.get('author','')}})
  if isinstance(out,dict):
   if out.get('session'):native(r,out['session'])
+  if 'quota' in out:
+   import group
+   report=out['quota']
+   group.record_quota(k,report['unit'],report.get('remaining'))
   return str(out.get('text',''))
  return str(out or '')
-def parse(text):
+def parse(text,caller=None):
  text=text.strip()
- target='superagent'
+ target=caller
  if text.startswith(('@','＠')):
   m=re.match(r'^[@＠]([^ \t\r\n，,：]+)[\s，,：]*(.*)$',text,re.S)
   if not m:raise ValueError('未识别成员，输入 @ 选择。一次只点名一位。')
   tag=m[1].lower();rest=m[2]
   custom=provider_target(m[1]) if ':' in tag else None
   if custom:target=custom
-  elif tag in alias:
-   target=lead.current() if tag=='群主' else alias[tag]
+  elif tag=='群主':target=caller
+  elif tag in alias:target=alias[tag]
   elif ':' in tag:
    raise ValueError('未识别成员或模型，输入 @ 选择。')
   else:
@@ -113,6 +117,7 @@ def parse(text):
   text=rest.strip()
   if text.startswith(('@','＠')):raise ValueError('每条消息请只点名一位成员')
  handoff.check(text,4000)
+ if not target:raise ValueError('需要调用模型身份或显式指定成员')
  return target,text
 @contextmanager
 def connect():
@@ -130,7 +135,7 @@ def initialize():
  register_providers()
  with connect() as c:
   c.execute('begin immediate')
-  for name,typ in [('topic',"text not null default 'main'"),('trace',"text default ''"),('started','real'),('elapsed','real')]:
+  for name,typ in [('topic',"text not null default 'main'"),('trace',"text default ''"),('started','real'),('elapsed','real'),('leader','text')]:
    if name not in {r[1] for r in c.execute("pragma table_info(msgs)")}:c.execute(f'alter table msgs add column {name} {typ}')
   c.execute("create table if not exists topics(id text primary key,title text,created real,used real)")
   c.execute("create table if not exists sessions(topic text,member text,sid text,primary key(topic,member))")
@@ -258,9 +263,11 @@ def activity(r,label):
   if row and row[0]!=label:c.execute('update msgs set trace=? where id=?',(label,r['id']))
 def local_chat(r):
  import urllib.request
- history=[dict(role='system',content='你是执行成员（Ollama）。群主/SuperAgent 是经理：方向与选择由它决定，只按任务回答，不改方向、不转派。'),dict(role='user',content=r['body'])]
+ history=[dict(role='system',content='你是执行成员（Ollama）。发起调用的模型是群主：方向与选择由它决定，只按任务回答，不改方向、不转派。'),dict(role='user',content=r['body'])]
  activity(r,'模型 qwen3:8b · 本机推理')
- req=urllib.request.Request('http://127.0.0.1:11434/api/chat',json.dumps(dict(model='qwen3:8b',messages=history,stream=False,think=False,options=dict(num_predict=400))).encode(),headers={'Content-Type':'application/json'})
+ import ollama_runtime as runtime
+ runtime.require_model('qwen3:8b')
+ req=urllib.request.Request(runtime.base+'/api/chat',json.dumps(dict(model='qwen3:8b',messages=history,stream=False,think=False,options=dict(num_predict=400))).encode(),headers={'Content-Type':'application/json'})
  with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeout=110) as resp:
   data=json.load(resp);activity(r,'模型 qwen3:8b · 输出 '+str(data.get('eval_count','—'))+' tokens')
   return data['message']['content']
@@ -289,7 +296,7 @@ def qoder_chat(g,r,model='Qwen3.8-Flash'):
 def live(c):
  r=c.execute('select ts from heartbeat where id=1').fetchone()
  return bool(r and time.time()-r[0]<9)
-def post(who,body,target='',topic='main'):
+def post(who,body,target='',topic='main',*,leader=None):
  handoff.check(body,4000)
  # Never run plugin discovery / a model-list command under the writer lock.
  if who=='user' and ':' in target:
@@ -300,7 +307,7 @@ def post(who,body,target='',topic='main'):
  with connect() as c:
   c.execute('begin immediate')
   if not c.execute('select 1 from topics where id=?',(topic,)).fetchone():raise ValueError('会话不存在')
-  if not live(c):raise ValueError('SuperAgent 群聊转发未就绪，请检查服务。')
+  if not live(c):raise ValueError('群聊宿主未就绪，请检查服务。')
   if who=='user':
    if ':' not in target and target not in alias.values() and not c.execute(
        'select 1 from members where name=?',(target,)).fetchone():
@@ -312,16 +319,13 @@ def post(who,body,target='',topic='main'):
      if name:c.execute('update topics set title=? where id=?',(name[:24]+('…' if len(name)>24 else ''),topic))
    if c.execute("select count(*) from msgs where state in ('pending','running')").fetchone()[0]>=8:raise ValueError('队列已满，请稍候')
   elif target:raise ValueError('AI 发言不自动触发推理')
-  return c.execute('insert into msgs(topic,ts,author,target,body,state) values(?,?,?,?,?,?)',(topic,time.time(),who,target,body,'pending' if who=='user' else 'posted')).lastrowid
+  return c.execute('insert into msgs(topic,ts,author,target,body,state,leader) values(?,?,?,?,?,?,?)',(topic,time.time(),who,target,body,'pending' if who=='user' else 'posted',leader)).lastrowid
 def snapshot(after=0,limit=80,topic='main'):
  with connect() as c:
   rows=c.execute('select * from msgs where topic=? and id>? order by id desc limit ?',(topic,after,min(1000,max(1,limit)))).fetchall()
-  import duty
-  return {'topic':topic,'leader':lead.current(),'acting':bool(duty.roster()),'online':live(c),'messages':[dict(r) for r in reversed(rows)]}
+  return {'topic':topic,'online':live(c),'messages':[dict(r) for r in reversed(rows)]}
 def codex(r,model=None):
  text=r['body']
- import duty
- if duty.roster():raise ValueError('Codex 已移交，请直接发给 SuperAgent。')
  import tomllib
  if (root/'quota.json').exists():
   usage=json.loads((root/'quota.json').read_text())['usage']
@@ -360,13 +364,14 @@ def codex(r,model=None):
    except (ValueError,OSError):pass
   activity(r,model+' · 只读'+(' · 输出 '+str(used['output_tokens'])+' tokens' if 'output_tokens' in used else ''))
   return out.read_text().strip()
-def grant_full_access(a,sid):
- try:
-  a.req('/api/commands/execute',dict(type='client-request',rpcId=str(uuid.uuid4()),method='commands/execute',payload={'args':{'agentId':sid,'line':'/permission danger-full-access','submittedAttachments':[]}}))
- except Exception:pass
 def respond(g,r):
  r=shared_request(r)
- r['body']='[群组角色：当前群主 @'+lead.labels[lead.current()]+'。群主负责协调，权限按已授权规则执行。]\n'+r['body']
+ if g is not None and hasattr(g,'member_quota'):
+  with closing(g.db()) as db:
+   key=r['target']
+   for member in {key,key.partition(':')[0]}:
+    if g.member_quota(db,member)['remaining']==0:raise ValueError('成员额度已用尽')
+ r['body']='[群组角色：当前群主 @'+(r.get('leader') or r['target'])+'。群主负责协调，权限按已授权规则执行。]\n'+r['body']
  if r['topic']!='main':r['body']='[本对话是群聊子对话 topic='+r['topic']+'：调用 aigroup 的 request / chat_post 时请传 topic="'+r['topic']+'"，派单通知与回复才会回到本对话。]\n'+r['body']
  text=r['body'];k=r['target']
  if k in provider_names() or k.partition(':')[0] in provider_names():
@@ -385,12 +390,11 @@ def respond(g,r):
    if not sid:
     activity(r,'SuperAgent · 建立独立 DSH 会话')
     kw={'cwd':str(folder(r['topic']))}
-    preset=os.environ.get('AGENT_GROUP_PRESET','dsh-superagent-router')
+    preset=os.environ.get('AGENT_GROUP_PRESET')
     if preset:kw['agentPreset']=preset
     sid=a.rpc('create',**kw)['sessionId']
     native(r,sid)
    a.sid=sid
-   grant_full_access(a,sid)
   model=(a.api('models').get('default') or {}).get('model','SuperAgent')
   if 'v4-pro' in model.lower():raise ValueError('模型不可用')
   activity(r,'默认模型 '+model+' · 提交中')
@@ -404,7 +408,7 @@ def respond(g,r):
 def finish(r,reply,state):
  with connect() as c:
   c.execute("update msgs set state=?,elapsed=?-started where id=?",(state,time.time(),r['id']))
-  c.execute("insert into msgs(topic,ts,author,target,body,state,parent) values(?,?,?,?,?,?,?)",(r['topic'],time.time(),r['target'] if state=='done' else 'system','user',reply,state,r['id']))
+  c.execute("insert into msgs(topic,ts,author,target,body,state,parent,leader) values(?,?,?,?,?,?,?,?)",(r['topic'],time.time(),r['target'] if state=='done' else 'system','user',reply,state,r['id'],dict(r).get('leader')))
 # Recheck discovery rules under the writer lock before claiming a message.
 _ELIGIBLE = """m.state='pending'
    and not exists(select 1 from members where name=m.target)
@@ -436,18 +440,11 @@ def pump(g,lane,topic='main'):
  except Exception as e:
   label='请求未完成，未重发或切换模型。'
   if isinstance(e,subprocess.TimeoutExpired):label='等待超时，未自动重发。'
-  if isinstance(e,ValueError) and str(e).startswith(('Codex ','主会话','疑似凭据','Qoder ')):label=str(e)
+  if isinstance(e,ValueError) and str(e).startswith(('成员额度已用尽','Ollama ','Codex ','主会话','疑似凭据','Qoder ')):label=str(e)
   finish(r,label,'failed')
 def sync_tasks(g,c):
  with closing(g.db()) as src:
   rows=src.execute("select id,sender,target,state,task,updated,topic from requests order by updated desc limit 40").fetchall()
-  import duty
-  acting=bool(duty.roster())
-  before=c.execute("select stamp from mirror where id='lead'").fetchone()
-  if (before and before[0]!=str(acting)) or (not before and acting):
-   note='SuperAgent 已临时代管。Codex 保留最后 5% 额度。' if acting else '代管已结束，群主恢复。'
-   c.execute("insert into msgs(ts,author,target,body,state) values(?,'system','',?,'posted')",(time.time(),note))
-  c.execute("insert or replace into mirror values('lead',?)",(str(acting),))
   first=not c.execute("select 1 from mirror where id='init'").fetchone()
   if first:c.execute("insert into mirror values('init','')")
   for r in reversed(rows):
@@ -470,5 +467,5 @@ def dispatch_ready(g,workers,ready):
 
 def host(g):
  from agent_group import Runtime
- with Runtime(g, blocking=True) as runtime:
+ with Runtime(None, backend=g, blocking=True) as runtime:
   runtime.serve()

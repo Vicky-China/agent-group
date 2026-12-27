@@ -39,7 +39,7 @@ try:
         time.sleep(0.05)
     target, body = room.parse("@extbot hello external ai")
     assert target == "extbot", target
-    room.post("user", body, target, "main")
+    room.post("user", body, target, "main", leader="echo")
     print("posted  :", body)
 
     if not select.select([gw.stdout], [], [], 8)[0]:
@@ -49,6 +49,7 @@ try:
     msg = json.loads(line)
     assert msg["type"] == "message" and msg["text"] == body
 
+    gw.stdin.write(json.dumps({"type": "quota", "unit": "unknown"}) + "\n")
     gw.stdin.write(json.dumps({"type": "reply", "id": msg["id"], "text": "hi from extbot"}) + "\n")
     gw.stdin.flush()
     gw.stdin.close()
