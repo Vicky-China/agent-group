@@ -67,6 +67,54 @@ class Routing(unittest.TestCase):
             room._prune_empty(db, 600)
             self.assertIsNone(db.execute("select 1 from topics where id=?", (topic,)).fetchone())
 
+    def test_runtime_ownership_and_cleanup(self):
+        from agent_group import Runtime
+        with Runtime() as app:
+            with self.assertRaises(BlockingIOError):
+                with Runtime():
+                    self.fail("second owner")
+            self.assertTrue(app.snapshot()["online"])
+        with self.assertRaises(RuntimeError):
+            app.send("@echo closed")
+        self.assertFalse(room.snapshot()["online"])
+        with Runtime() as reopened:
+            self.assertTrue(reopened.snapshot()["online"])
+
+    def test_runtime_timeout_does_not_resubmit(self):
+        from agent_group import Runtime
+        with Runtime() as app:
+            topic = app.new_topic("headless")
+            mid = app.send("@echo test", topic=topic)
+            with self.assertRaises(TimeoutError):
+                app.wait(mid, timeout=0)
+            self.assertIn("test", app.wait(mid, timeout=5))
+            messages = app.snapshot(topic=topic)["messages"]
+            self.assertEqual([m["parent"] for m in messages], [None, mid])
+
+    def test_exit_finishes_worker_and_stopped_loop_dispatches_nothing(self):
+        import threading
+        from agent_group import Runtime
+        stop = threading.Event()
+        stop.set()
+        with patch.object(room, "respond", return_value="finished") as respond:
+            with Runtime() as app:
+                mid = app.send("@echo finish")
+                app.serve(stop)
+                respond.assert_not_called()
+                app.tick()
+            respond.assert_called_once()
+        self.assertTrue(any(m["parent"] == mid and m["body"] == "finished"
+                            for m in room.snapshot()["messages"]))
+
+    def test_service_adapter_without_terminal(self):
+        import superagent_client as client
+        from agent_group import Runtime
+        with patch.object(client, "Agent") as agent, patch.object(client, "submit", return_value="rid"), \
+             patch.object(client, "wait", return_value=("completed", "ok")):
+            agent.return_value.api.return_value = {}
+            with Runtime() as app:
+                self.assertEqual(app.wait(app.send("@superagent test"), timeout=5), "ok")
+
     def test_data_is_isolated(self):
         import group
         self.assertEqual(room.root, Path(os.environ["AGENT_GROUP_DATA"]))

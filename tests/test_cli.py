@@ -3,6 +3,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
+from contextlib import closing
 import sqlite3
 import subprocess
 import sys
@@ -31,7 +32,7 @@ class ClientTest(unittest.TestCase):
         try:
             self.cli("ai", "add", "demo-cat", "/usr/bin/cat")
             self.cli("ai", "test", "demo-cat")
-            with sqlite3.connect(self.data / "room.sqlite") as db:
+            with closing(sqlite3.connect(self.data / "room.sqlite")) as db:
                 for _ in range(100):
                     if db.execute("SELECT 1 FROM heartbeat").fetchone():
                         break
