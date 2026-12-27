@@ -34,6 +34,39 @@ class Routing(unittest.TestCase):
             db.execute("delete from msgs")
             db.execute("insert or replace into heartbeat values(1,?)", (time.time(),))
 
+    def test_dispatch_uses_scheduled_topic(self):
+        other = room.new_topic("other")["id"]
+        first = room.post("user", "first", "echo")
+        second = room.post("user", "second", "echo", other)
+        workers = {}
+        with patch.object(room, "respond", return_value="ok") as respond:
+            room.dispatch_ready(None, workers, [("echo", other)])
+            worker = workers["echo", other]
+            worker.join(5)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(respond.call_args.args[1]["id"], second)
+        room.dispatch_ready(None, workers, [])
+        self.assertFalse(workers)
+        self.assertIsNone(room.claim_pending("echo", other))
+        self.assertEqual(room.claim_pending("echo", "main")["id"], first)
+
+    def test_running_blocks_only_matching_queue(self):
+        other = room.new_topic("parallel")["id"]
+        first = room.post("user", "first", "echo")
+        room.post("user", "next", "echo")
+        parallel = room.post("user", "parallel", "echo", other)
+        self.assertEqual(room.claim_pending("echo", "main")["id"], first)
+        self.assertIsNone(room.claim_pending("echo", "main"))
+        self.assertEqual(room.claim_pending("echo", other)["id"], parallel)
+
+    def test_prune_inside_heartbeat_transaction(self):
+        topic = room.new_topic("empty")["id"]
+        with room.connect() as db:
+            db.execute("update heartbeat set ts=?", (time.time(),))
+            db.execute("update topics set used=0 where id=?", (topic,))
+            room._prune_empty(db, 600)
+            self.assertIsNone(db.execute("select 1 from topics where id=?", (topic,)).fetchone())
+
     def test_data_is_isolated(self):
         import group
         self.assertEqual(room.root, Path(os.environ["AGENT_GROUP_DATA"]))
