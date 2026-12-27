@@ -1,7 +1,7 @@
 """Local chat transport. Only the SuperAgent host consumes the outbox."""
-import os,sys,sqlite3,threading,time,uuid,fcntl,json,subprocess,re,tempfile,runpy
+import os,sys,sqlite3,threading,time,uuid,fcntl,json,subprocess,re,tempfile
 from pathlib import Path
-from contextlib import contextmanager
+from contextlib import contextmanager,closing
 from datetime import datetime
 os.umask(0o077)
 home=Path.home()
@@ -378,8 +378,8 @@ def respond(g,r):
  if k=='qoder':return qoder_chat(g,r)
  if k.startswith('qoder:'):return qoder_chat(g,r,k.split(':',1)[1])
  if k=='superagent':
-  cli=runpy.run_path(str(Path(__file__).with_name('superagent.py')))
-  a=cli['Agent']()
+  import superagent_client as client
+  a=client.Agent()
   if r['topic']!='main':
    sid=native(r)
    if not sid:
@@ -395,12 +395,11 @@ def respond(g,r):
   if 'v4-pro' in model.lower():raise ValueError('模型不可用')
   activity(r,'默认模型 '+model+' · 提交中')
   a.trace=lambda msg:activity(r,msg)
-  rid=cli['submit'](a,text,True)
-  answers=[]
+  rid=client.submit(a,text)
   limit=int(os.environ.get('AGENT_GROUP_WAIT','900'))
-  cli['wait'](a,rid,limit,lambda state,body:answers.append((state,body)))
-  if answers[-1][0]!='completed':raise ValueError('主会话本轮未完成，使用 /status 核对。')
-  return answers[-1][1] or '本轮已结束，未返回文本。'
+  state,answer=client.wait(a,rid,limit)
+  if state!='completed':raise ValueError('主会话本轮未完成，使用 /status 核对。')
+  return answer or '本轮已结束，未返回文本。'
  raise ValueError('未知路由')
 def finish(r,reply,state):
  with connect() as c:
@@ -440,7 +439,7 @@ def pump(g,lane,topic='main'):
   if isinstance(e,ValueError) and str(e).startswith(('Codex ','主会话','疑似凭据','Qoder ')):label=str(e)
   finish(r,label,'failed')
 def sync_tasks(g,c):
- with g.db() as src:
+ with closing(g.db()) as src:
   rows=src.execute("select id,sender,target,state,task,updated,topic from requests order by updated desc limit 40").fetchall()
   import duty
   acting=bool(duty.roster())
@@ -470,20 +469,6 @@ def dispatch_ready(g,workers,ready):
   workers[key]=worker
 
 def host(g):
- initialize()
- with open(root/'room.lock','a') as lock:
-  fcntl.flock(lock,fcntl.LOCK_EX)
-  with connect() as c:
-   c.execute("update msgs set state='interrupted' where state='running'")
-  workers={};last=0;last_clean=0
-  while True:
-   try:
-    with connect() as c:
-     c.execute('insert or replace into heartbeat values(1,?)',(time.time(),))
-     if time.time()-last>3:sync_tasks(g,c);last=time.time()
-     if time.time()-last_clean>60:_prune_empty(c,600);last_clean=time.time()
-     c.execute("update msgs set state='expired' where state='pending' and ts<? and target in (select name from members)",(time.time()-300,))
-     ready=ready_lanes(c)
-    dispatch_ready(g,workers,ready)
-   except sqlite3.Error:pass
-   time.sleep(.8)
+ from agent_group import Runtime
+ with Runtime(g, blocking=True) as runtime:
+  runtime.serve()

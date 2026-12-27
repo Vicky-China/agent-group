@@ -2,7 +2,27 @@
 
 [English](README.en.md)
 
-把本机命令行工具、模型接口和外部进程接入同一群聊。SuperAgent 转发消息，SQLite 按话题保存记录。用 `@成员` 选择回复者，用 `/leader` 指定群主。**不点名时始终由 SuperAgent 回复**，`@群主` 才会跟随群主设置。
+agent-group 是一个可嵌入 Python 应用的本地多智能体框架。应用负责运行循环，框架负责话题、成员路由、消息持久化和并发调度。终端、MCP 和 stdio 网关是可选入口。默认由 SuperAgent 回复，点名可选择其他成员。
+
+## 直接嵌入应用
+
+在 Linux 或 WSL 使用 Python 3.11+，将仓库的 `core/` 加入 Python 模块搜索路径。首次导入前设置 `AGENT_GROUP_DATA` 和 `AGENT_GROUP_PROVIDERS`，分别指向专用数据目录和成员配置文件。以下示例使用仓库的 `examples/providers.toml`。
+
+```python
+from agent_group import Runtime
+
+with Runtime() as app:
+    topic = app.new_topic("评审")
+    mid = app.send("@echo hello", topic=topic)
+    reply = app.wait(mid, timeout=30)
+    messages = app.snapshot(topic=topic)["messages"]
+```
+
+[完整离线示例](demo/quickstart.py) 使用临时目录，不需要启动 CLI、TUI 或模型服务。实际成员仍需各自的后端。默认 SuperAgent 依赖本机 DSH 服务。
+
+- 每个进程使用一个数据目录，现有核心模块导入时会将进程 umask 设为 `077`。同一目录只允许一个宿主，重复打开会抛出 `BlockingIOError`。
+- 在同一线程调用 Runtime。常驻应用可调用 `app.serve(stop_event)`，由其他线程设置停止事件。自行集成循环时建议每 0.8 秒调用 `app.tick()`，心跳超过 9 秒后发送会被拒绝。
+- `wait` 会驱动整个房间，超时抛出 `TimeoutError`，不会取消或重发。继续等待请复用原消息 ID。退出上下文时会等待已启动的工作线程，尚未领取的消息保留在队列中。
 
 ## 快速验证
 
