@@ -1,6 +1,12 @@
 """Example provider: local Ollama HTTP API (no cloud, no key)."""
 import json
 import urllib.request
+from pathlib import Path
+import sys
+
+if str(Path(__file__).resolve().parents[2] / "core") not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "core"))
+import ollama_runtime as runtime
 
 NAME = "ollama"
 LABEL = "Ollama"
@@ -10,14 +16,14 @@ MODELS = ["qwen3:8b", "qwen3:14b"]
 
 def available():
     try:
-        with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=3) as r:
-            return r.status == 200
+        return bool(runtime.models())
     except Exception:
         return False
 
 
 def chat(req):
     model = req.get("model") or MODELS[0]
+    runtime.require_model(model)
     body = {
         "model": model,
         "prompt": req.get("prompt", ""),
@@ -27,11 +33,11 @@ def chat(req):
     if req.get("system"):
         body["system"] = req["system"]
     rq = urllib.request.Request(
-        "http://127.0.0.1:11434/api/generate",
+        runtime.base + "/api/generate",
         json.dumps(body).encode(),
         headers={"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(rq, timeout=req.get("timeout", 120)) as resp:
+    with runtime.http.open(rq, timeout=req.get("timeout", 120)) as resp:
         data = json.load(resp)
     return {
         "text": data.get("response", "").strip(),

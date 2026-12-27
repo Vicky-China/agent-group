@@ -121,9 +121,4 @@ if __name__=='__main__':
  else:
   p=json.load(sys.stdin) if args[0]=='save' else dict(id=args[1] if len(args)>1 else '',all='--all' in args)
   result=call(args[0],p)
-  if args[0]=='save' and p['state']=='active' and p['owner'].lower().startswith('codex'):
-   sys.path.insert(0,str(Path(__file__).resolve().parent))
-   import duty
-   thread=os.getenv('CODEX_THREAD_ID') or p.get('codexThread')
-   if duty.valid(thread):duty.link(thread,p['id'],result['rev'])
   print(json.dumps(result,ensure_ascii=False,indent=2))

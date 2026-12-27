@@ -17,7 +17,7 @@ def pending(name, topic, after):
     # Filter before limiting: unrelated traffic must not advance our cursor.
     with room.connect() as db:
         return db.execute(
-            """SELECT id, author, body FROM msgs
+            """SELECT id, author, body, leader FROM msgs
                WHERE target=? AND topic=? AND state='pending' AND id>?
                ORDER BY id LIMIT 50""",
             (name, topic, after),
@@ -39,15 +39,16 @@ def reply(name, topic, mid, text):
         if not changed.rowcount:
             return False
         db.execute(
-            """INSERT INTO msgs(topic,ts,author,target,body,state,parent)
-               VALUES(?,?,?,'user',?,'done',?)""",
-            (topic, now, name, text, mid),
+            """INSERT INTO msgs(topic,ts,author,target,body,state,parent,leader)
+               VALUES(?,?,?,'user',?,'done',?,(select leader from msgs where id=?))""",
+            (topic, now, name, text, mid, mid),
         )
         return True
 
 
 def serve(name, topic):
     stop = threading.Event()
+    reported_at = None
 
     def poll():
         seen = 0
@@ -56,6 +57,7 @@ def serve(name, topic):
                 for row in pending(name, topic, seen):
                     obj = dict(type="message", id=row["id"], topic=topic, text=row["body"])
                     obj["from"] = row["author"]
+                    obj["leader"] = row["leader"]
                     print(json.dumps(obj, ensure_ascii=False), flush=True)
                     seen = row["id"]
             except sqlite3.OperationalError as exc:
@@ -73,7 +75,15 @@ def serve(name, topic):
                 msg = json.loads(line)
                 if not isinstance(msg, dict):
                     continue
-                if msg.get("type") == "reply":
+                if msg.get("type") == "quota":
+                    import group
+                    group.record_quota(name, msg.get("unit"), msg.get("remaining"))
+                    reported_at = time.monotonic()
+                elif msg.get("type") in ("reply", "say") and (
+                    reported_at is None or time.monotonic() - reported_at > 900
+                ):
+                    raise ValueError("Send a quota report first; use unit unknown if unavailable")
+                elif msg.get("type") == "reply":
                     reply(name, topic, msg.get("id"), msg.get("text"))
                 elif msg.get("type") == "say":
                     room.post(name, msg.get("text"), "", topic)

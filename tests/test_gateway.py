@@ -59,6 +59,8 @@ class GatewayTest(unittest.TestCase):
                 msg = json.loads(read(gateway))
                 self.assertEqual((msg["id"], msg["text"]), (mid, "hello"))
                 self.assertEqual(read(host), "pending")
+                print(json.dumps(dict(type="quota", unit="requests", remaining=5)),
+                      file=gateway.stdin, flush=True)
                 for text in ("first", "duplicate"):
                     print(json.dumps(dict(type="reply", id=mid, text=text)),
                           file=gateway.stdin, flush=True)

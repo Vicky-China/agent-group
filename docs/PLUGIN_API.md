@@ -84,3 +84,11 @@ it is safe with ordinary CLIs; but never wrap it in a shell such as
 `["bash","-c","myai {prompt}"]` — a prompt could then inject shell syntax.
 Templates whose executable is a shell with `{prompt}` in its arguments are
 rejected at runtime.
+
+## Remaining quota
+
+Supply a top-level `quota` object in a chat response, for example
+`{"text":"ok","quota":{"unit":"tokens","remaining":1500}}`.
+Use percent, credits, tokens or requests with a remaining amount. For
+local or unknown omit the number. The runtime binds reports to the addressed
+provider/model. Usage tokens consumed in a response are not a balance.

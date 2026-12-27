@@ -2,92 +2,59 @@
 
 [English](README.en.md)
 
-把本机命令行工具、模型接口和外部进程接入同一群聊。SuperAgent 转发消息，SQLite 按话题保存记录。用 `@成员` 选择回复者，用 `/leader` 指定群主。**不点名时始终由 SuperAgent 回复**，`@群主` 才会跟随群主设置。
+agent-group 是面向 Linux / WSL 的 Python 多模型协作框架。调用者担任本次群主。应用可以嵌入运行时、通过 MCP 管理任务，或通过 JSON 行接入外部成员。需要 Python 3.11+。
 
-## 快速验证
+## 运行框架
 
-在 Linux 或 WSL 的 Ubuntu 中使用 Python 3.11+。两个演示只需标准库，使用临时目录，无需密钥、真实模型或后台服务。
+从仓库根目录运行以下离线示例，无需密钥和模型服务。
 
 ```sh
-git clone https://github.com/Vicky-China/agent-group.git
-cd agent-group
 python3 demo/quickstart.py
 python3 demo/gateway_demo.py
-```
-
-第一个演示从 [示例配置](examples/providers.toml) 加载 `echo` 和 `echo2`，输出 `reply: ECHO:`。第二个演示注册 `extbot`，通过标准输入输出收发 JSON 行，成功时输出 `OK: external AI joined the room via stdio gateway`。
-
-## 启动本地群聊
-
-以下命令均在仓库根目录执行。两个终端使用相同的数据目录。终端一启动转发进程，保持运行。已有进程管理这个目录时无需再启动。
-
-```sh
-export AGENT_GROUP_DATA="$HOME/.local/share/agent-group"
-python3 core/superagent.py host
-```
-
-终端二接入本机 `cat`。它会回显收到的内容，包括群聊上下文。
-
-```sh
-export AGENT_GROUP_DATA="$HOME/.local/share/agent-group"
-python3 core/superagent.py ai add demo-cat /usr/bin/cat
-python3 core/superagent.py ai test demo-cat
-python3 core/superagent.py group "@demo-cat hello"
-python3 core/superagent.py messages
-python3 core/superagent.py ai remove demo-cat
-```
-
-**运行边界**：`host` 提供本机队列和成员转发。默认 SuperAgent 回复、主会话和工单管理另需已配置的 DSH SuperAgent 用户服务 `superagent-web.service`（本机 3091 端口，使用当前服务的登录入口）。仓库不会安装该服务。没有 DSH 时，请显式点名可用成员。Codex、Qoder 和 Ollama 分别需要本机已登录的 CLI 或运行中的 Ollama。
-
-## 接入 AI
-
-已安装的终端可用 `superagent` 代替 `python3 core/superagent.py`。在交互界面输入 `/ai` 查看成员和用法。下面以本机 Ollama 的 OpenAI 兼容接口为例，需已安装 `qwen3:8b`。
-
-```sh
-python3 core/superagent.py ai list
-python3 core/superagent.py ai api local http://127.0.0.1:11434/v1 qwen3:8b
-python3 core/superagent.py ai test local
-python3 core/superagent.py group "@local hello"
-python3 core/superagent.py ai remove local
-```
-
-- `/ai add 名称 可执行程序 [参数…]` 接入可信的本机 CLI。默认从标准输入传入提示词，从标准输出读取回答。
-- `/ai api 名称 URL 模型 [密钥环境变量名]` 使用 Chat Completions。远端只用 HTTPS。最后一项填变量名，例如 `MY_AI_KEY`。测试进程与实际转发进程都需要能读取它。不要把密钥写入命令行、群消息或仓库。
-- `/ai test 名称` 发送固定短请求，可能收费。`/ai remove 名称` 仅移除通过此入口添加的成员，保留历史。
-- 更多方式见 [Python 与 TOML 插件](docs/PLUGIN_API.md) 和 [stdio 网关](docs/GATEWAY_STDIO.md)。支持 `@成员:模型`，例如 `@ollama:qwen3:8b`。网关用 `python3 core/superagent.py gateway extbot main` 启动，外部程序须通过管道收发消息。
-
-## 终端与会话
-
-全屏界面需要 `prompt_toolkit`。在终端二安装到虚拟环境中。可选图片功能另需 Pillow、支持 Sixel 的终端及用于 PDF 首页的 pdftoppm。
-
-```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install prompt_toolkit
-.venv/bin/python core/superagent.py
-```
-
-| 命令 | 功能 |
-|---|---|
-| `/new 标题`、`/resume`、Ctrl+R | 创建或恢复话题 |
-| `/context` | 预览当前话题共享的公开前文 |
-| `/leader`、`/leader @codex`、`/leader reset` | 查看、指定或重置全局群主 |
-| `/inbox`、`/handoff`、`/duty` | 群请求、工作断点和代管状态 |
-| `/trace`、Ctrl+O | 切换模型和工具调用提示 |
-| `/img 路径`、F7 | 显示图片或切换群聊与主会话 |
-
-点名只指定回复者。内置成员和插件的提示词可包含当前话题近期公开消息，切换到云端成员时这些内容可能离开本机。stdio 网关按协议接收目标消息。请勿在群里发布敏感信息。
-
-## 配置与测试
-
-- `AGENT_GROUP_DATA` 指定数据目录（默认 `core/`），包含 SQLite、群主设置和 CLI 管理的 `ai.json`。建议放在仓库外。
-- `AGENT_GROUP_PROVIDERS` 指定 TOML 插件配置，默认仓库根目录 `providers.toml`。参见 [配置模板](providers.toml.example)。
-- `AGENT_GROUP_WIN_HOME` 指定跨系统计量读取的 Windows 用户目录。完整监测、自动备份和定时接管需要另行部署服务，克隆后不会自动启用。
-
-```sh
 python3 -m unittest discover -s tests -v
-python3 -m compileall -q core gateway plugins demo
 ```
 
-## 许可
+在首次导入前把 `core/` 加入 Python 模块搜索路径，设置 `AGENT_GROUP_DATA` 为独立数据目录，`AGENT_GROUP_PROVIDERS` 指向 [示例配置](examples/providers.toml)。
 
-[LICENSE](LICENSE) 包含 MIT 条款和 No-Claude 附加限制。
+```python
+from agent_group import Runtime
+
+with Runtime("echo") as app:
+    app.report_quota("local")
+    topic = app.new_topic("测试")
+    mid = app.send("hello", topic=topic)
+    reply = app.wait(mid, timeout=30)
+    members = app.roster()["members"]
+```
+
+- `Runtime("模型或成员名")` 由可信应用绑定身份。默认消息和 `@群主` 发给调用者，点名其他成员只改变回复者。消息保存当时的群主，重启宿主不会改写排队消息的身份。
+- `Runtime(None)` 只托管队列。每个数据目录同时只允许一个宿主。常驻程序在上下文中调用 `app.serve(stop_event)`，也可以每 0.8 秒调用 `app.tick()`。心跳超过 9 秒即离线。所有运行时操作在同一线程执行。
+- `wait` 驱动整个房间。超时后可复用消息 ID，退出时等待在途线程。配置按进程加载，导入会把 umask 设为 077。
+- 点名云端成员时，同话题近期公开消息和共享记忆可能一起发送。只向获准的成员提供非敏感内容。
+
+## MCP 与权限
+
+由可信宿主启动 `python3 core/group.py serve <成员名>`，每个调用者单独绑定进程。MCP 不会自动启动房间宿主。委派任务需关联已授权的 active 断点。通过 `request` 直接指定目标成员。仅发起者可审批、调用或恢复自己的请求。接收者可接受和回复。云端调用仍需显式授权，DSH 仍需先确认、再审批、再执行。身份参数和本地数据库都属于受信任边界，不提供远程认证。
+
+## 剩余额度
+
+在 MCP 中先调用 `report_quota`，例如 `{"unit":"credits","remaining":18.5}`。只能上报自身。发起请求、群内发言、接受或回复前需要有效报告或自动计量。通过 `roster` 查看每位成员的 `quota`，单条任务返回目标成员额度。
+
+| unit | remaining |
+| --- | --- |
+| percent | 0 到 100 的剩余百分比 |
+| credits、tokens、requests | 非负剩余量 |
+| local | 本地推理，不计云额度，省略数值 |
+| unknown | 无法获取，省略数值 |
+
+手动报告 15 分钟后失效。可用的本机计量取尚未重置且采样有效的窗口，显示最低剩余百分比。未知额度以 null 显示。已知为零时阻止框架内置调用。使用量记录不能推算准确账单。插件可在返回值中提供 `quota` 对象，未报告且无计量时显示 unknown。参见 [插件接口](docs/PLUGIN_API.md) 和 [外部成员协议](docs/GATEWAY_STDIO.md)。
+
+## 本地 Ollama
+
+仅在推理时检查本机服务。端口拒绝连接时加锁启动，等待 API 就绪，再核对指定模型。优先使用可执行的 Linux Ollama，WSL 也可启动 Windows Ollama 并读取 Windows 的 OLLAMA_MODELS。默认端口 11434，可在导入前设置 `AGENT_GROUP_OLLAMA_PORT`。服务已有响应但模型为空时，请检查模型目录或指定独立端口。框架不会杀掉已有服务、下载模型、重发推理或改用云端。
+
+## 迁移
+
+终端页面、固定群主、副群主、代管和二次派单已移除。旧版启动脚本需要改为嵌入 Runtime。SuperAgent 仍可作为普通成员使用。旧数据库保留历史消息，新增 leader 字段。旧版未选定目标的调度请求需由发起者核对并关闭，再按授权直接创建新请求。
+
+[许可条款](LICENSE)
