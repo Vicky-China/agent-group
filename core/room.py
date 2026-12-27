@@ -134,6 +134,7 @@ def initialize():
    if name not in {r[1] for r in c.execute("pragma table_info(msgs)")}:c.execute(f'alter table msgs add column {name} {typ}')
   c.execute("create table if not exists topics(id text primary key,title text,created real,used real)")
   c.execute("create table if not exists sessions(topic text,member text,sid text,primary key(topic,member))")
+  c.execute("create index if not exists active_queue on msgs(state,target,topic,id) where state='pending' or state='running'")
   c.execute("create index if not exists by_topic on msgs(topic,id)")
   c.execute("insert or ignore into topics values('main','主群聊',0,0)")
   c.execute("create table if not exists memory(id integer primary key autoincrement,ts real,author text,text text)")
@@ -149,7 +150,8 @@ def delete_topic(tid):
   c.execute('delete from topics where id=?',(tid,));c.execute('delete from sessions where topic=?',(tid,))
   return 1
 def prune_empty(older_than=0):
- with connect() as c:
+ with connect() as c:return _prune_empty(c,older_than)
+def _prune_empty(c,older_than):
   ids=[r[0] for r in c.execute("select t.id from topics t where t.id!='main' and not exists(select 1 from msgs m where m.topic=t.id) and coalesce(t.used,t.created,0)<=?",(time.time()-older_than,))]
   for i in ids:
    c.execute('delete from topics where id=?',(i,))
@@ -404,25 +406,30 @@ def finish(r,reply,state):
  with connect() as c:
   c.execute("update msgs set state=?,elapsed=?-started where id=?",(state,time.time(),r['id']))
   c.execute("insert into msgs(topic,ts,author,target,body,state,parent) values(?,?,?,?,?,?,?)",(r['topic'],time.time(),r['target'] if state=='done' else 'system','user',reply,state,r['id']))
-def ready_lanes(c):
- # Registered stdio members own their queues, even between reconnects.
- # One in-flight request per (lane, topic); different topics run in parallel.
- return c.execute("""select distinct m.target,m.topic from msgs m where m.state='pending'
+# Recheck discovery rules under the writer lock before claiming a message.
+_ELIGIBLE = """m.state='pending'
    and not exists(select 1 from members where name=m.target)
-   and not exists(select 1 from msgs x where x.state='running' and x.topic=m.topic and x.target=m.target)""").fetchall()
+   and not exists(select 1 from msgs x where x.state='running'
+                  and x.topic=m.topic and x.target=m.target)"""
 
-def pump(g,lane):
+def ready_lanes(c):
+ return c.execute("select distinct m.target,m.topic from msgs m where "+_ELIGIBLE).fetchall()
+
+def claim_pending(lane,topic):
  with connect() as c:
   c.execute('begin immediate')
-  # Recheck ownership in the same transaction that claims the message.
-  if c.execute('select 1 from members where name=?',(lane,)).fetchone():return
-  r=c.execute("""select * from msgs m where m.state='pending' and m.target=?
-     and not exists(select 1 from msgs x where x.state='running' and x.topic=m.topic and x.target=m.target)
-     order by id limit 1""",(lane,)).fetchone()
+  r=c.execute("select m.* from msgs m where m.target=? and m.topic=? and "+
+              _ELIGIBLE+" order by m.id limit 1",(lane,topic)).fetchone()
   if not r:return
-  if time.time()-r['ts']>300:
+  now=time.time()
+  if now-r['ts']>300:
    c.execute("update msgs set state='expired' where id=?",(r['id'],));return
-  c.execute("update msgs set state='running',started=? where id=?",(time.time(),r['id']))
+  c.execute("update msgs set state='running',started=? where id=?",(now,r['id']))
+  return r
+
+def pump(g,lane,topic='main'):
+ r=claim_pending(lane,topic)
+ if not r:return
  try:
   answer=respond(g,r).strip()[:24000]
   handoff.check(answer,24000)
@@ -452,6 +459,16 @@ def sync_tasks(g,c):
    if first:continue
    body=names.get(r['sender'],r['sender'])+' → '+names.get(r['target'],r['target'])+' · '+r['task']+' · '+r['state']+' · /inbox '+r['id']
    c.execute("insert into msgs(topic,ts,author,target,body,state) values(?,?, 'system','',?, 'posted')",(r['topic'] if 'topic' in r.keys() and r['topic'] else 'main',time.time(),body))
+def dispatch_ready(g,workers,ready):
+ for key in list(workers):
+  if not workers[key].is_alive():del workers[key]
+ for lane,topic in ready:
+  key=(lane,topic)
+  if key in workers:continue
+  worker=threading.Thread(target=pump,args=(g,lane,topic),daemon=True)
+  worker.start()
+  workers[key]=worker
+
 def host(g):
  initialize()
  with open(root/'room.lock','a') as lock:
@@ -464,12 +481,9 @@ def host(g):
     with connect() as c:
      c.execute('insert or replace into heartbeat values(1,?)',(time.time(),))
      if time.time()-last>3:sync_tasks(g,c);last=time.time()
-     if time.time()-last_clean>60:prune_empty(600);last_clean=time.time()
+     if time.time()-last_clean>60:_prune_empty(c,600);last_clean=time.time()
      c.execute("update msgs set state='expired' where state='pending' and ts<? and target in (select name from members)",(time.time()-300,))
      ready=ready_lanes(c)
-    for lane,topic in ready:
-     k=(lane,topic)
-     if k not in workers or not workers[k].is_alive():
-      workers[k]=threading.Thread(target=pump,args=(g,lane),daemon=True);workers[k].start()
+    dispatch_ready(g,workers,ready)
    except sqlite3.Error:pass
    time.sleep(.8)
